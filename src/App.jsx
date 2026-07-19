@@ -85,7 +85,13 @@ function App() {
       setCreatedShare(data);
       setTextContent(''); // Clear text
     } catch (error) {
-      setShareError(error.response?.data?.detail || 'Failed to share text snippet');
+      const detail = error.response?.data?.detail;
+      const message = typeof detail === 'string' 
+        ? detail 
+        : Array.isArray(detail) 
+          ? detail.map(d => d.msg || JSON.stringify(d)).join(', ') 
+          : 'Failed to share text snippet. Check network/server connection.';
+      setShareError(message);
     } finally {
       setIsSubmitting(false);
     }
@@ -136,7 +142,13 @@ function App() {
       setRetrievedShare(data);
       setPinInput(''); // Clear input
     } catch (error) {
-      setRetrieveError(error.response?.data?.detail || 'PIN not found or share expired');
+      const detail = error.response?.data?.detail;
+      const message = typeof detail === 'string' 
+        ? detail 
+        : Array.isArray(detail) 
+          ? detail.map(d => d.msg || JSON.stringify(d)).join(', ') 
+          : 'PIN not found or share expired';
+      setRetrieveError(message);
     } finally {
       setIsRetrieving(false);
     }
@@ -201,9 +213,9 @@ function App() {
             {/* Health pill */}
             <div className="flex items-center space-x-2 bg-gray-900/60 border border-gray-800 px-3 py-1.5 rounded-full text-xs">
               <span className={`w-2 h-2 rounded-full ${health.status === 'healthy' ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'}`}></span>
-              <span className="text-gray-400 hidden sm:inline">DB Fallback active:</span>
-              <span className="font-semibold text-blue-400">
-                {health.services.database === 'healthy' ? 'PostgreSQL' : 'SQLite'}
+              <span className="text-gray-400 hidden sm:inline">System Status:</span>
+              <span className={`font-semibold ${health.services?.database === 'healthy' ? 'text-emerald-400' : 'text-amber-400'}`}>
+                {health.services?.database === 'healthy' ? 'Healthy' : 'Degraded'}
               </span>
               <button 
                 onClick={getSystemStatus}
@@ -252,11 +264,15 @@ function App() {
                   <div>
                     <p className="text-xs text-gray-400 font-medium">Database</p>
                     <p className="text-sm font-bold text-white">
-                      {health.services.database === 'healthy' ? 'Postgres' : 'SQLite (Local)'}
+                      {health.services?.database === 'healthy' ? 'Connected' : 'Unavailable'}
                     </p>
                   </div>
                 </div>
-                <CheckCircle className="h-5 w-5 text-emerald-500" />
+                {health.services?.database === 'healthy' ? (
+                  <CheckCircle className="h-5 w-5 text-emerald-500" />
+                ) : (
+                  <XCircle className="h-5 w-5 text-red-500" />
+                )}
               </div>
 
               <div className="bg-[#0b0f19] border border-gray-800 rounded-xl p-4 flex items-center justify-between">

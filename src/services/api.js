@@ -1,11 +1,13 @@
 import axios from 'axios';
 
 // Create configured axios instance
+const getApiBaseUrl = () => {
+  const envUrl = import.meta.env.VITE_API_URL || '/api';
+  return envUrl.replace(/\/+$/, '');
+};
+
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || '/api',
-  headers: {
-    'Content-Type': 'application/json',
-  },
+  baseURL: getApiBaseUrl(),
 });
 
 // System check API call helper
@@ -30,11 +32,7 @@ export const createFileShare = async (file) => {
   const formData = new FormData();
   formData.append('file', file);
   
-  const response = await api.post('/shares/file', formData, {
-    headers: {
-      'Content-Type': undefined,
-    },
-  });
+  const response = await api.post('/shares/file', formData);
   return response.data;
 };
 
@@ -46,7 +44,7 @@ export const retrieveShare = async (pin) => {
 
 // Helper to get download URL
 export const getDownloadUrl = (pin) => {
-  const base = import.meta.env.VITE_API_URL || '/api';
+  const base = getApiBaseUrl();
   return `${base}/shares/${pin}/download`;
 };
 
