@@ -73,10 +73,56 @@ function App() {
     getSystemStatus();
   }, []);
 
+  // Advanced Security state
+  const [isAdvancedOpen, setIsAdvancedOpen] = useState(true);
+  const [retrievalType, setRetrievalType] = useState('unlimited'); // 'unlimited' | 'limited'
+  const [maxRetrievals, setMaxRetrievals] = useState('');
+  const [expirationTime, setExpirationTime] = useState('24 Hours');
+  const [deleteAfterFinal, setDeleteAfterFinal] = useState(true);
+  const [preserveQuality, setPreserveQuality] = useState(true);
+  const [retrievalValidationError, setRetrievalValidationError] = useState('');
+
+  // Validate Advanced Security settings
+  const validateAdvancedSecurity = () => {
+    if (retrievalType === 'limited' && (!maxRetrievals || parseInt(maxRetrievals, 10) < 1)) {
+      setRetrievalValidationError('Please enter a valid maximum retrieval value.');
+      setIsAdvancedOpen(true);
+      return false;
+    }
+    setRetrievalValidationError('');
+    return true;
+  };
+
+  const handleRetrievalTypeChange = (type) => {
+    setRetrievalType(type);
+    if (type === 'unlimited') {
+      setRetrievalValidationError('');
+    } else if (type === 'limited' && (!maxRetrievals || parseInt(maxRetrievals, 10) < 1)) {
+      setRetrievalValidationError('Please enter a valid maximum retrieval value.');
+    }
+  };
+
+  const handleMaxRetrievalsChange = (e) => {
+    const val = e.target.value;
+    if (val === '') {
+      setMaxRetrievals('');
+      if (retrievalType === 'limited') {
+        setRetrievalValidationError('Please enter a valid maximum retrieval value.');
+      }
+      return;
+    }
+    const parsed = parseInt(val, 10);
+    if (!isNaN(parsed) && parsed >= 1 && /^\d+$/.test(val)) {
+      setMaxRetrievals(val);
+      setRetrievalValidationError('');
+    }
+  };
+
   // Handle Text Share Submission
   const handleTextShareSubmit = async (e) => {
     e.preventDefault();
     if (!textContent.trim()) return;
+    if (!validateAdvancedSecurity()) return;
 
     setIsSubmitting(true);
     setShareError(null);
@@ -109,6 +155,7 @@ function App() {
   const handleFileShareSubmit = async (e) => {
     e.preventDefault();
     if (!selectedFile) return;
+    if (!validateAdvancedSecurity()) return;
 
     setIsSubmitting(true);
     setShareError(null);
@@ -186,6 +233,13 @@ function App() {
   const handleResetShare = () => {
     setCreatedShare(null);
     setShareError(null);
+    setRetrievalType('unlimited');
+    setMaxRetrievals('');
+    setExpirationTime('24 Hours');
+    setDeleteAfterFinal(true);
+    setPreserveQuality(true);
+    setRetrievalValidationError('');
+    setIsAdvancedOpen(false);
   };
 
   // Reset states to retrieve again
@@ -193,6 +247,140 @@ function App() {
     setRetrievedShare(null);
     setRetrieveError(null);
   };
+
+  const renderAdvancedSecurity = () => (
+    <div className="border-t border-gray-800/80 pt-3">
+      <button
+        type="button"
+        onClick={() => setIsAdvancedOpen(!isAdvancedOpen)}
+        className="w-full flex items-center justify-between text-xs font-semibold text-gray-400 hover:text-white transition-colors duration-200 py-1"
+      >
+        <span>Advanced Security</span>
+        <span className="text-xs">{isAdvancedOpen ? '▲' : '▼'}</span>
+      </button>
+
+      <div 
+        className={`grid transition-all duration-300 ease-in-out ${
+          isAdvancedOpen ? 'grid-rows-[1fr] opacity-100 mt-3' : 'grid-rows-[0fr] opacity-0'
+        }`}
+      >
+        <div className="overflow-hidden space-y-4">
+          
+          {/* Maximum Retrievals */}
+          <div className="space-y-2 bg-gray-900/40 border border-gray-800/80 p-3.5 rounded-xl">
+            <label className="text-xs font-semibold text-gray-300 block">
+              Maximum Retrievals
+            </label>
+            
+            <div className="flex items-center space-x-6 text-xs text-gray-300 pt-1">
+              <label className="flex items-center space-x-2 cursor-pointer select-none">
+                <input 
+                  type="radio" 
+                  name={`retrievalType-${activeTab}`} 
+                  value="unlimited"
+                  checked={retrievalType === 'unlimited'}
+                  onChange={() => handleRetrievalTypeChange('unlimited')}
+                  className="w-4 h-4 text-blue-600 bg-gray-900 border-gray-700 focus:ring-blue-500"
+                />
+                <span>Unlimited</span>
+              </label>
+              
+              <label className="flex items-center space-x-2 cursor-pointer select-none">
+                <input 
+                  type="radio" 
+                  name={`retrievalType-${activeTab}`} 
+                  value="limited"
+                  checked={retrievalType === 'limited'}
+                  onChange={() => handleRetrievalTypeChange('limited')}
+                  className="w-4 h-4 text-blue-600 bg-gray-900 border-gray-700 focus:ring-blue-500"
+                />
+                <span>Limited</span>
+              </label>
+            </div>
+
+            {/* Number Input if Limited */}
+            {retrievalType === 'limited' && (
+              <div className="pt-2 space-y-1">
+                <input 
+                  type="number"
+                  min="1"
+                  step="1"
+                  inputMode="numeric"
+                  value={maxRetrievals}
+                  onChange={handleMaxRetrievalsChange}
+                  onKeyDown={(e) => {
+                    if (['e', 'E', '+', '-', '.'].includes(e.key)) {
+                      e.preventDefault();
+                    }
+                  }}
+                  placeholder="Enter maximum retrievals"
+                  className={`w-full bg-[#0b0f19] border ${
+                    retrievalValidationError ? 'border-red-500' : 'border-gray-800'
+                  } rounded-lg px-3 py-2 text-xs text-white placeholder-gray-500 focus:border-blue-500 outline-none transition`}
+                />
+                {retrievalValidationError && (
+                  <p className="text-red-400 text-[11px] font-medium pt-1">
+                    {retrievalValidationError}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Expiration Time */}
+          <div className="space-y-1.5 bg-gray-900/40 border border-gray-800/80 p-3.5 rounded-xl">
+            <label className="text-xs font-semibold text-gray-300 block">
+              Expiration Time
+            </label>
+            <select
+              value={expirationTime}
+              onChange={(e) => setExpirationTime(e.target.value)}
+              className="w-full bg-[#0b0f19] border border-gray-800 rounded-lg px-3 py-2 text-xs text-white focus:border-blue-500 outline-none transition cursor-pointer"
+            >
+              <option value="10 Minutes">10 Minutes</option>
+              <option value="30 Minutes">30 Minutes</option>
+              <option value="1 Hour">1 Hour</option>
+              <option value="6 Hours">6 Hours</option>
+              <option value="12 Hours">12 Hours</option>
+              <option value="24 Hours">24 Hours</option>
+              <option value="3 Days">3 Days</option>
+              <option value="7 Days">7 Days</option>
+            </select>
+          </div>
+
+          {/* Delete After Final Retrieval */}
+          <div className="bg-gray-900/40 border border-gray-800/80 p-3.5 rounded-xl">
+            <label className="flex items-center space-x-2.5 cursor-pointer select-none text-xs text-gray-300 font-medium">
+              <input 
+                type="checkbox"
+                checked={deleteAfterFinal}
+                onChange={(e) => setDeleteAfterFinal(e.target.checked)}
+                className="w-4 h-4 rounded text-blue-600 bg-gray-900 border-gray-700 focus:ring-blue-500"
+              />
+              <span>Delete After Final Retrieval</span>
+            </label>
+          </div>
+
+          {/* Preserve Original Image Quality */}
+          <div className="bg-gray-900/40 border border-gray-800/80 p-3.5 rounded-xl space-y-1">
+            <label className="flex items-center space-x-2.5 cursor-pointer select-none text-xs text-gray-300 font-medium">
+              <input 
+                type="checkbox"
+                checked={preserveQuality}
+                onChange={(e) => setPreserveQuality(e.target.checked)}
+                className="w-4 h-4 rounded text-blue-600 bg-gray-900 border-gray-700 focus:ring-blue-500"
+              />
+              <span>Preserve Original Image Quality</span>
+            </label>
+            <p className="text-[11px] text-gray-500 pl-6 leading-normal">
+              Images will be stored and delivered without compression or quality loss.
+            </p>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <div className="min-h-screen bg-[#0b0f19] text-gray-200 flex flex-col justify-between selection:bg-blue-600 selection:text-white">
@@ -205,7 +393,7 @@ function App() {
               <Shield className="h-6 w-6 text-white" />
             </div>
             <span className="font-outfit font-extrabold text-2xl tracking-tight bg-gradient-to-r from-white via-gray-100 to-gray-400 bg-clip-text text-transparent">
-              Copy Pin
+              Sync 7
             </span>
           </div>
 
@@ -238,7 +426,7 @@ function App() {
           <div className="space-y-4">
             <div className="inline-flex items-center space-x-2 bg-blue-500/10 border border-blue-500/20 text-blue-400 px-3 py-1 rounded-full text-xs font-semibold">
               <Layers className="h-3 w-3" />
-              <span>Copy Pin Services Active</span>
+              <span>Sync 7 Services Active</span>
             </div>
             <h1 className="text-4xl sm:text-5xl font-outfit font-black tracking-tight text-white leading-tight">
               Secure, Temporary <br />
@@ -385,6 +573,9 @@ function App() {
                         required
                         className="w-full h-36 bg-gray-900/40 border border-gray-800 rounded-xl p-4 text-sm text-white placeholder-gray-500 focus:border-blue-500 outline-none transition"
                       />
+
+                      {renderAdvancedSecurity()}
+
                       <button 
                         type="submit"
                         disabled={isSubmitting || !textContent.trim()}
@@ -424,6 +615,8 @@ function App() {
                           </div>
                         )}
                       </div>
+
+                      {renderAdvancedSecurity()}
 
                       <button 
                         type="submit"
@@ -578,7 +771,7 @@ function App() {
       {/* Footer */}
       <footer className="border-t border-gray-800 bg-[#070b13] px-6 py-6 text-center text-xs text-gray-500">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p>© {new Date().getFullYear()} Copy Pin. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} Sync 7. All rights reserved.</p>
           <div className="flex items-center space-x-4">
             <span className="flex items-center space-x-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
