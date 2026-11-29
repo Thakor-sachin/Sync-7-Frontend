@@ -22,16 +22,42 @@ export const checkSystemHealth = async () => {
 };
 
 // Create a text share
-export const createTextShare = async (content) => {
-  const response = await api.post('/shares/text', { content });
+export const createTextShare = async (content, options = {}) => {
+  const {
+    expiration_option = '24 Hours',
+    max_retrievals = null,
+    delete_after_limit = true,
+    preserve_original_quality = true,
+  } = options;
+
+  const response = await api.post('/shares/text', {
+    content,
+    expiration_option,
+    max_retrievals,
+    delete_after_limit,
+    preserve_original_quality,
+  });
   return response.data;
 };
 
 // Create a file share
-export const createFileShare = async (file) => {
+export const createFileShare = async (file, options = {}) => {
+  const {
+    expiration_option = '24 Hours',
+    max_retrievals = null,
+    delete_after_limit = true,
+    preserve_original_quality = true,
+  } = options;
+
   const formData = new FormData();
   formData.append('file', file);
-  
+  formData.append('expiration_option', expiration_option);
+  if (max_retrievals !== null && max_retrievals !== undefined) {
+    formData.append('max_retrievals', String(max_retrievals));
+  }
+  formData.append('delete_after_limit', String(Boolean(delete_after_limit)));
+  formData.append('preserve_original_quality', String(Boolean(preserve_original_quality)));
+
   const response = await api.post('/shares/file', formData);
   return response.data;
 };

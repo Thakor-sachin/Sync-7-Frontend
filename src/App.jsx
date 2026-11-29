@@ -76,11 +76,31 @@ function App() {
   // Advanced Security state
   const [isAdvancedOpen, setIsAdvancedOpen] = useState(true);
   const [retrievalType, setRetrievalType] = useState('unlimited'); // 'unlimited' | 'limited'
-  const [maxRetrievals, setMaxRetrievals] = useState('');
+  const [maxRetrievals, setMaxRetrievals] = useState('1');
   const [expirationTime, setExpirationTime] = useState('24 Hours');
   const [deleteAfterFinal, setDeleteAfterFinal] = useState(true);
   const [preserveQuality, setPreserveQuality] = useState(true);
   const [retrievalValidationError, setRetrievalValidationError] = useState('');
+
+  // Extract human-readable message from FastAPI error responses
+  const extractErrorMessage = (error, fallback) => {
+    const detail = error.response?.data?.detail;
+    if (typeof detail === 'string' && detail.trim()) return detail;
+    if (Array.isArray(detail)) {
+      return detail.map((d) => d.msg || JSON.stringify(d)).join(', ');
+    }
+    const errText = error.response?.data?.error;
+    if (typeof errText === 'string' && errText.trim()) return errText;
+    return fallback;
+  };
+
+  // Build Advanced Security payload options matching backend schema
+  const getSecurityOptions = () => ({
+    expiration_option: expirationTime,
+    max_retrievals: retrievalType === 'limited' ? parseInt(maxRetrievals, 10) : null,
+    delete_after_limit: deleteAfterFinal,
+    preserve_original_quality: preserveQuality,
+  });
 
   // Validate Advanced Security settings
   const validateAdvancedSecurity = () => {
@@ -97,8 +117,11 @@ function App() {
     setRetrievalType(type);
     if (type === 'unlimited') {
       setRetrievalValidationError('');
-    } else if (type === 'limited' && (!maxRetrievals || parseInt(maxRetrievals, 10) < 1)) {
-      setRetrievalValidationError('Please enter a valid maximum retrieval value.');
+    } else if (type === 'limited') {
+      if (!maxRetrievals || parseInt(maxRetrievals, 10) < 1) {
+        setMaxRetrievals('1');
+      }
+      setRetrievalValidationError('');
     }
   };
 
@@ -127,17 +150,13 @@ function App() {
     setIsSubmitting(true);
     setShareError(null);
     try {
-      const data = await createTextShare(textContent);
+      const data = await createTextShare(textContent, getSecurityOptions());
       setCreatedShare(data);
       setTextContent(''); // Clear text
     } catch (error) {
-      const detail = error.response?.data?.detail;
-      const message = typeof detail === 'string' 
-        ? detail 
-        : Array.isArray(detail) 
-          ? detail.map(d => d.msg || JSON.stringify(d)).join(', ') 
-          : 'Failed to share text snippet. Check network/server connection.';
-      setShareError(message);
+      setShareError(
+        extractErrorMessage(error, 'Failed to share text snippet. Check network/server connection.')
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -160,17 +179,11 @@ function App() {
     setIsSubmitting(true);
     setShareError(null);
     try {
-      const data = await createFileShare(selectedFile);
+      const data = await createFileShare(selectedFile, getSecurityOptions());
       setCreatedShare(data);
       setSelectedFile(null); // Clear selected file
     } catch (error) {
-      const detail = error.response?.data?.detail;
-      const message = typeof detail === 'string' 
-        ? detail 
-        : Array.isArray(detail) 
-          ? detail.map(d => d.msg || JSON.stringify(d)).join(', ') 
-          : 'Failed to upload file';
-      setShareError(message);
+      setShareError(extractErrorMessage(error, 'Failed to upload file'));
     } finally {
       setIsSubmitting(false);
     }
@@ -189,13 +202,31 @@ function App() {
       setRetrievedShare(data);
       setPinInput(''); // Clear input
     } catch (error) {
-      const detail = error.response?.data?.detail;
-      const message = typeof detail === 'string' 
-        ? detail 
-        : Array.isArray(detail) 
-          ? detail.map(d => d.msg || JSON.stringify(d)).join(', ') 
-          : 'PIN not found or share expired';
-      setRetrieveError(message);
+      const status = error.response?.status;
+      if (status === 404) {
+        setRetrieveError(
+          extractErrorMessage(
+            error,
+            'PIN not found, expired, or maximum retrieval limit reached.'
+          )
+        );
+      } else if (status === 429) {
+        setRetrieveError(
+          extractErrorMessage(
+            error,
+            'Too many retrieval attempts. Please wait a moment and try again.'
+          )
+        );
+      } else {
+        setRetrieveError(
+          extractErrorMessage(
+            error,
+            error.response
+              ? 'Failed to retrieve share. Please try again.'
+              : 'Unable to reach server. Please check your connection.'
+          )
+        );
+      }
     } finally {
       setIsRetrieving(false);
     }
@@ -234,7 +265,7 @@ function App() {
     setCreatedShare(null);
     setShareError(null);
     setRetrievalType('unlimited');
-    setMaxRetrievals('');
+    setMaxRetrievals('1');
     setExpirationTime('24 Hours');
     setDeleteAfterFinal(true);
     setPreserveQuality(true);
@@ -516,7 +547,7 @@ function App() {
                 <div className="space-y-4">
                   <div className="flex items-center justify-center space-x-2 text-[11px] text-gray-500 bg-gray-900/40 p-2.5 rounded-xl">
                     <Clock className="h-3.5 w-3.5 text-blue-400" />
-                    <span>Expires in 24 hours</span>
+                    <span>Expires in {(createdShare.expiration_option || expirationTime).toLowerCase()}</span>
                   </div>
                   <button 
                     onClick={handleResetShare}
