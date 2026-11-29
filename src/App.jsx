@@ -260,6 +260,27 @@ function App() {
     return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
   };
 
+  // Parse ISO timestamps from FastAPI as UTC when timezone offset is omitted
+  const parseUtcTimestamp = (isoString) => {
+    if (!isoString || typeof isoString !== 'string') return null;
+    const trimmed = isoString.trim().replace(/^(\d{4}-\d{2}-\d{2})\s+/, '$1T');
+    const hasTimezone = /(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(trimmed);
+    const normalized = hasTimezone ? trimmed : `${trimmed}Z`;
+    const date = new Date(normalized);
+    return Number.isNaN(date.getTime()) ? null : date;
+  };
+
+  const formatExpirationTime = (isoString) => {
+    const date = parseUtcTimestamp(isoString);
+    if (!date) return null;
+    return date.toLocaleString([], {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  };
+
   // Reset states to share again
   const handleResetShare = () => {
     setCreatedShare(null);
@@ -368,14 +389,20 @@ function App() {
               onChange={(e) => setExpirationTime(e.target.value)}
               className="w-full bg-[#0b0f19] border border-gray-800 rounded-lg px-3 py-2 text-xs text-white focus:border-blue-500 outline-none transition cursor-pointer"
             >
-              <option value="10 Minutes">10 Minutes</option>
-              <option value="30 Minutes">30 Minutes</option>
-              <option value="1 Hour">1 Hour</option>
-              <option value="6 Hours">6 Hours</option>
-              <option value="12 Hours">12 Hours</option>
-              <option value="24 Hours">24 Hours</option>
-              <option value="3 Days">3 Days</option>
-              <option value="7 Days">7 Days</option>
+              {[
+                '10 Minutes',
+                '30 Minutes',
+                '1 Hour',
+                '6 Hours',
+                '12 Hours',
+                '24 Hours',
+                '3 Days',
+                '7 Days',
+              ].map((option) => (
+                <option key={option} value={option} className="bg-[#0b0f19] text-white">
+                  {option}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -547,7 +574,13 @@ function App() {
                 <div className="space-y-4">
                   <div className="flex items-center justify-center space-x-2 text-[11px] text-gray-500 bg-gray-900/40 p-2.5 rounded-xl">
                     <Clock className="h-3.5 w-3.5 text-blue-400" />
-                    <span>Expires in {(createdShare.expiration_option || expirationTime).toLowerCase()}</span>
+                    <span>
+                      Expires in {(createdShare.expiration_option || expirationTime).toLowerCase()}
+                      {(() => {
+                        const formatted = formatExpirationTime(createdShare.expires_at);
+                        return formatted ? ` (${formatted})` : '';
+                      })()}
+                    </span>
                   </div>
                   <button 
                     onClick={handleResetShare}

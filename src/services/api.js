@@ -3,7 +3,8 @@ import axios from 'axios';
 // Create configured axios instance
 const getApiBaseUrl = () => {
   const envUrl = import.meta.env.VITE_API_URL || '/api';
-  return envUrl.replace(/\/+$/, '');
+  const cleaned = envUrl.replace(/\/+$/, '');
+  return cleaned.endsWith('/api') ? cleaned : `${cleaned}/api`;
 };
 
 const api = axios.create({
