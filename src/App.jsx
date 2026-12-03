@@ -15,8 +15,14 @@ import {
   Check,
   ArrowLeft,
   FileCheck,
-  Clock
+  Clock,
+  FileSearch,
+  Sparkles,
+  Lock,
+  Unlock
 } from 'lucide-react';
+import MetadataTool from './components/MetadataTool';
+import TextEncryptor from './components/TextEncryptor';
 import { 
   checkSystemHealth, 
   createTextShare, 
@@ -32,6 +38,11 @@ function App() {
     services: { database: 'checking', redis: 'checking' }
   });
   const [healthLoading, setHealthLoading] = useState(false);
+
+  // View switcher & Privacy Toolkit states
+  const [activeView, setActiveView] = useState('share'); // 'share' | 'metadata-viewer' | 'metadata-remover' | 'encryptor'
+  const [encryptorPrefill, setEncryptorPrefill] = useState('');
+  const [encryptorRequestKey, setEncryptorRequestKey] = useState(0);
 
   // Tab controls
   const [activeTab, setActiveTab] = useState('text'); // 'text' | 'file'
@@ -300,6 +311,39 @@ function App() {
     setRetrieveError(null);
   };
 
+  // Privacy Toolkit callbacks back into main share/retrieve flow
+  const handleSendSanitizedFileToShare = (cleanedFile) => {
+    setCreatedShare(null);
+    setShareError(null);
+    setActiveTab('file');
+    setSelectedFile(cleanedFile);
+    setActiveView('share');
+  };
+
+  const handleSendEncryptedTextToShare = (encryptedPayload) => {
+    setCreatedShare(null);
+    setShareError(null);
+    setActiveTab('text');
+    setTextContent(encryptedPayload);
+    setActiveView('share');
+  };
+
+  const handleOpenDecryptorWithText = (payload) => {
+    setEncryptorPrefill(payload);
+    setEncryptorRequestKey((prev) => prev + 1);
+    setActiveView('encryptor');
+  };
+
+  const isEncryptedSync7Payload = (text) => {
+    if (!text || typeof text !== 'string') return false;
+    try {
+      const parsed = JSON.parse(text);
+      return Boolean(parsed && parsed.sync7_encrypted && parsed.ciphertext);
+    } catch {
+      return false;
+    }
+  };
+
   const renderAdvancedSecurity = () => (
     <div className="border-t border-gray-800/80 pt-3">
       <button
@@ -445,38 +489,80 @@ function App() {
       
       {/* Navigation */}
       <header className="border-b border-gray-800 bg-[#0e1726]/80 backdrop-blur-md sticky top-0 z-50 px-6 py-4">
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
-          <div className="flex items-center space-x-3">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => setActiveView('share')}
+            className="flex items-center space-x-3 text-left order-1"
+          >
             <div className="bg-gradient-to-tr from-blue-600 to-indigo-600 p-2 rounded-xl shadow-lg shadow-blue-500/20">
               <Shield className="h-6 w-6 text-white" />
             </div>
             <span className="font-outfit font-extrabold text-2xl tracking-tight bg-gradient-to-r from-white via-gray-100 to-gray-400 bg-clip-text text-transparent">
               Sync 7
             </span>
-          </div>
+          </button>
 
-          <div className="flex items-center space-x-4">
-            {/* Health pill */}
-            <div className="flex items-center space-x-2 bg-gray-900/60 border border-gray-800 px-3 py-1.5 rounded-full text-xs">
-              <span className={`w-2 h-2 rounded-full ${health.status === 'healthy' ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'}`}></span>
-              <span className="text-gray-400 hidden sm:inline">System Status:</span>
-              <span className={`font-semibold ${health.services?.database === 'healthy' ? 'text-emerald-400' : 'text-amber-400'}`}>
-                {health.services?.database === 'healthy' ? 'Healthy' : 'Degraded'}
-              </span>
-              <button 
-                onClick={getSystemStatus}
-                disabled={healthLoading}
-                className="hover:text-white text-gray-500 transition-colors duration-200 ml-1 p-0.5 rounded-md hover:bg-gray-800"
-                title="Refresh Status"
+          {/* Privacy Toolkit View Switcher */}
+          <nav className="w-full lg:w-auto flex flex-wrap items-center gap-1.5 bg-gray-900/70 border border-gray-800 p-1 rounded-2xl order-3 lg:order-2">
+            {[
+              { id: 'share', label: 'PIN Share', icon: Shield },
+              { id: 'metadata-viewer', label: 'Metadata Viewer', icon: FileSearch },
+              { id: 'metadata-remover', label: 'Metadata Remover', icon: Sparkles },
+              { id: 'encryptor', label: 'Text Encryptor', icon: Lock },
+            ].map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveView(id)}
+                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                  activeView === id
+                    ? 'bg-blue-600 text-white shadow'
+                    : 'text-gray-400 hover:text-white hover:bg-gray-800/60'
+                }`}
               >
-                <RefreshCw className={`h-3 w-3 ${healthLoading ? 'animate-spin text-blue-400' : ''}`} />
+                <Icon className="h-3.5 w-3.5" />
+                <span>{label}</span>
               </button>
-            </div>
+            ))}
+          </nav>
+
+          {/* Health pill */}
+          <div className="flex items-center space-x-2 bg-gray-900/60 border border-gray-800 px-3 py-1.5 rounded-full text-xs order-2 lg:order-3">
+            <span className={`w-2 h-2 rounded-full ${health.status === 'healthy' ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'}`}></span>
+            <span className="text-gray-400 hidden sm:inline">System Status:</span>
+            <span className={`font-semibold ${health.services?.database === 'healthy' ? 'text-emerald-400' : 'text-amber-400'}`}>
+              {health.services?.database === 'healthy' ? 'Healthy' : 'Degraded'}
+            </span>
+            <button
+              onClick={getSystemStatus}
+              disabled={healthLoading}
+              className="hover:text-white text-gray-500 transition-colors duration-200 ml-1 p-0.5 rounded-md hover:bg-gray-800"
+              title="Refresh Status"
+            >
+              <RefreshCw className={`h-3 w-3 ${healthLoading ? 'animate-spin text-blue-400' : ''}`} />
+            </button>
           </div>
         </div>
       </header>
 
       {/* Main Content */}
+      {activeView !== 'share' ? (
+        <main className="max-w-7xl mx-auto px-6 py-10 flex-1 w-full">
+          {activeView === 'encryptor' ? (
+            <TextEncryptor
+              initialPayload={encryptorPrefill}
+              requestKey={encryptorRequestKey}
+              onSendToShare={handleSendEncryptedTextToShare}
+            />
+          ) : (
+            <MetadataTool
+              initialMode={activeView === 'metadata-remover' ? 'remover' : 'viewer'}
+              onSendToShare={handleSendSanitizedFileToShare}
+            />
+          )}
+        </main>
+      ) : (
       <main className="max-w-7xl mx-auto px-6 py-12 flex-1 w-full grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         
         {/* Left Side: Welcome and status */}
@@ -744,6 +830,16 @@ function App() {
                           </>
                         )}
                       </button>
+                      {isEncryptedSync7Payload(retrievedShare.content) && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenDecryptorWithText(retrievedShare.content)}
+                          className="w-full bg-indigo-600 hover:bg-indigo-500 text-white py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center space-x-2 transition"
+                        >
+                          <Unlock className="h-3.5 w-3.5" />
+                          <span>Decrypt in Text Encryptor</span>
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <div className="space-y-4 p-4 bg-gray-900/40 border border-gray-800 rounded-2xl text-center">
@@ -831,6 +927,7 @@ function App() {
         </section>
 
       </main>
+      )}
 
       {/* Footer */}
       <footer className="border-t border-gray-800 bg-[#070b13] px-6 py-6 text-center text-xs text-gray-500">
