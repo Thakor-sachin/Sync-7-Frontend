@@ -19,10 +19,16 @@ import {
   FileSearch,
   Sparkles,
   Lock,
-  Unlock
+  Unlock,
+  ShieldAlert,
+  Binary,
+  Fingerprint
 } from 'lucide-react';
 import MetadataTool from './components/MetadataTool';
 import TextEncryptor from './components/TextEncryptor';
+import IocDefanger from './components/IocDefanger';
+import PayloadDecoder from './components/PayloadDecoder';
+import HashVerifier from './components/HashVerifier';
 import { 
   checkSystemHealth, 
   createTextShare, 
@@ -40,7 +46,7 @@ function App() {
   const [healthLoading, setHealthLoading] = useState(false);
 
   // View switcher & Privacy Toolkit states
-  const [activeView, setActiveView] = useState('share'); // 'share' | 'metadata-viewer' | 'metadata-remover' | 'encryptor'
+  const [activeView, setActiveView] = useState('share'); // 'share' | 'metadata-viewer' | 'metadata-remover' | 'encryptor' | 'ioc-defanger' | 'payload-decoder' | 'hash-verifier'
   const [encryptorPrefill, setEncryptorPrefill] = useState('');
   const [encryptorRequestKey, setEncryptorRequestKey] = useState(0);
 
@@ -320,11 +326,11 @@ function App() {
     setActiveView('share');
   };
 
-  const handleSendEncryptedTextToShare = (encryptedPayload) => {
+  const handleSendTextToShare = (payloadText) => {
     setCreatedShare(null);
     setShareError(null);
     setActiveTab('text');
-    setTextContent(encryptedPayload);
+    setTextContent(payloadText);
     setActiveView('share');
   };
 
@@ -504,31 +510,34 @@ function App() {
           </button>
 
           {/* Privacy Toolkit View Switcher */}
-          <nav className="w-full lg:w-auto flex flex-wrap items-center gap-1.5 bg-gray-900/70 border border-gray-800 p-1 rounded-2xl order-3 lg:order-2">
+          <nav className="w-full xl:w-auto flex flex-wrap items-center gap-1 bg-gray-900/70 border border-gray-800 p-1 rounded-2xl order-3 xl:order-2">
             {[
               { id: 'share', label: 'PIN Share', icon: Shield },
               { id: 'metadata-viewer', label: 'Metadata Viewer', icon: FileSearch },
               { id: 'metadata-remover', label: 'Metadata Remover', icon: Sparkles },
               { id: 'encryptor', label: 'Text Encryptor', icon: Lock },
+              { id: 'ioc-defanger', label: 'IOC Defanger', icon: ShieldAlert },
+              { id: 'payload-decoder', label: 'Payload Decoder', icon: Binary },
+              { id: 'hash-verifier', label: 'Hash Verifier', icon: Fingerprint },
             ].map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => setActiveView(id)}
-                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
                   activeView === id
                     ? 'bg-blue-600 text-white shadow'
                     : 'text-gray-400 hover:text-white hover:bg-gray-800/60'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" />
+                <Icon className="h-3.5 w-3.5 shrink-0" />
                 <span>{label}</span>
               </button>
             ))}
           </nav>
 
           {/* Health pill */}
-          <div className="flex items-center space-x-2 bg-gray-900/60 border border-gray-800 px-3 py-1.5 rounded-full text-xs order-2 lg:order-3">
+          <div className="flex items-center space-x-2 bg-gray-900/60 border border-gray-800 px-3 py-1.5 rounded-full text-xs order-2 xl:order-3">
             <span className={`w-2 h-2 rounded-full ${health.status === 'healthy' ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'}`}></span>
             <span className="text-gray-400 hidden sm:inline">System Status:</span>
             <span className={`font-semibold ${health.services?.database === 'healthy' ? 'text-emerald-400' : 'text-amber-400'}`}>
@@ -553,8 +562,14 @@ function App() {
             <TextEncryptor
               initialPayload={encryptorPrefill}
               requestKey={encryptorRequestKey}
-              onSendToShare={handleSendEncryptedTextToShare}
+              onSendToShare={handleSendTextToShare}
             />
+          ) : activeView === 'ioc-defanger' ? (
+            <IocDefanger onSendToShare={handleSendTextToShare} />
+          ) : activeView === 'payload-decoder' ? (
+            <PayloadDecoder onSendToShare={handleSendTextToShare} />
+          ) : activeView === 'hash-verifier' ? (
+            <HashVerifier onSendToShare={handleSendTextToShare} />
           ) : (
             <MetadataTool
               initialMode={activeView === 'metadata-remover' ? 'remover' : 'viewer'}
