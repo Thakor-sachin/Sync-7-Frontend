@@ -15,12 +15,15 @@ import {
 const normalizeBase64 = (raw) => {
   const cleaned = raw.trim().replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
   if (!cleaned) throw new Error('Input is empty.');
-  if (!/^[A-Za-z0-9+/=]+$/.test(cleaned)) {
-    throw new Error('Malformed Base64 characters detected.');
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(cleaned)) {
+    throw new Error('Malformed Base64 characters or invalid padding detected.');
   }
   const remainder = cleaned.length % 4;
   if (remainder === 1) {
     throw new Error('Invalid Base64 string length.');
+  }
+  if (cleaned.includes('=') && remainder !== 0) {
+    throw new Error('Invalid Base64 padding length.');
   }
   return remainder === 0 ? cleaned : cleaned + '='.repeat(4 - remainder);
 };
@@ -118,10 +121,16 @@ const inspectJwt = (raw) => {
   } catch (err) {
     throw new Error(`Invalid JWT header: ${err.message}`);
   }
+  if (!header || typeof header !== 'object' || Array.isArray(header)) {
+    throw new Error('Invalid JWT header: decoded JSON must be an object.');
+  }
   try {
     payload = JSON.parse(decodeBase64Utf8(parts[1]));
   } catch (err) {
     throw new Error(`Invalid JWT payload: ${err.message}`);
+  }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new Error('Invalid JWT payload: decoded JSON must be an object.');
   }
 
   const nowSeconds = Math.floor(Date.now() / 1000);

@@ -510,7 +510,7 @@ function App() {
           </button>
 
           {/* Privacy Toolkit View Switcher */}
-          <nav className="w-full xl:w-auto flex flex-wrap items-center gap-1 bg-gray-900/70 border border-gray-800 p-1 rounded-2xl order-3 xl:order-2">
+          <nav className="w-full 2xl:w-auto flex items-center gap-1 bg-gray-900/70 border border-gray-800 p-1 rounded-2xl order-3 2xl:order-2 overflow-x-auto md:flex-wrap md:justify-center">
             {[
               { id: 'share', label: 'PIN Share', icon: Shield },
               { id: 'metadata-viewer', label: 'Metadata Viewer', icon: FileSearch },
@@ -524,7 +524,7 @@ function App() {
                 key={id}
                 type="button"
                 onClick={() => setActiveView(id)}
-                className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
+                className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
                   activeView === id
                     ? 'bg-blue-600 text-white shadow'
                     : 'text-gray-400 hover:text-white hover:bg-gray-800/60'
@@ -537,7 +537,7 @@ function App() {
           </nav>
 
           {/* Health pill */}
-          <div className="flex items-center space-x-2 bg-gray-900/60 border border-gray-800 px-3 py-1.5 rounded-full text-xs order-2 xl:order-3">
+          <div className="flex items-center space-x-2 bg-gray-900/60 border border-gray-800 px-3 py-1.5 rounded-full text-xs order-2 2xl:order-3">
             <span className={`w-2 h-2 rounded-full ${health.status === 'healthy' ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'}`}></span>
             <span className="text-gray-400 hidden sm:inline">System Status:</span>
             <span className={`font-semibold ${health.services?.database === 'healthy' ? 'text-emerald-400' : 'text-amber-400'}`}>

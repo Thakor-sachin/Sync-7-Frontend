@@ -54,6 +54,8 @@ function HashVerifier({ onSendToShare }) {
 
     try {
       const buffer = await file.arrayBuffer();
+      if (reqId !== requestIdRef.current) return;
+
       const [sha256Buf, sha512Buf, sha1Buf] = await Promise.all([
         window.crypto.subtle.digest('SHA-256', buffer),
         window.crypto.subtle.digest('SHA-512', buffer),
@@ -283,6 +285,13 @@ function HashVerifier({ onSendToShare }) {
                 </a>
               )}
             </div>
+
+            {isHashing && (
+              <div className="h-52 flex flex-col items-center justify-center text-center text-emerald-400 text-xs space-y-2 border border-dashed border-emerald-500/30 bg-[#0b0f19]/50 rounded-2xl p-6">
+                <RefreshCw className="h-8 w-8 animate-spin" />
+                <p>Computing SHA-256, SHA-512, and SHA-1 digests locally...</p>
+              </div>
+            )}
 
             {!hashes && !isHashing && (
               <div className="h-52 flex flex-col items-center justify-center text-center text-gray-500 text-xs space-y-2 border border-dashed border-gray-800/80 rounded-2xl p-6">

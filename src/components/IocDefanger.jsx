@@ -16,16 +16,16 @@ const defangText = (text) => {
   return text
     .replace(/\bhttps:\/\//gi, 'hxxps://')
     .replace(/\bhttp:\/\//gi, 'hxxp://')
-    .replace(/(?<!\[)@(?!\])/g, '[@]')
-    .replace(/(?<!\[)\.(?!\])/g, '[.]');
+    .replace(/(?<![\[(])@(?![\]\)])/g, '[@]')
+    .replace(/(?<![\[(])\.(?![\]\)])/g, '[.]');
 };
 
 const refangText = (text) => {
   if (!text) return '';
   return text
+    .replace(/\[:\]/g, ':')
     .replace(/\bhxxps:\/\//gi, 'https://')
     .replace(/\bhxxp:\/\//gi, 'http://')
-    .replace(/\[:\]/g, ':')
     .replace(/\[(?:\.|dot)\]|\(\.\)/gi, '.')
     .replace(/\[(?:@|at)\]|\(@\)/gi, '@');
 };
@@ -48,9 +48,9 @@ const extractIocs = (rawText) => {
     )
   );
 
-  const sha256 = unique(normalized.match(/\b[a-fA-F0-9]{64}\b/g));
-  const sha1 = unique(normalized.match(/\b[a-fA-F0-9]{40}\b/g));
-  const md5 = unique(normalized.match(/\b[a-fA-F0-9]{32}\b/g));
+  const sha256 = unique((normalized.match(/\b[a-fA-F0-9]{64}\b/g) || []).map((h) => h.toLowerCase()));
+  const sha1 = unique((normalized.match(/\b[a-fA-F0-9]{40}\b/g) || []).map((h) => h.toLowerCase()));
+  const md5 = unique((normalized.match(/\b[a-fA-F0-9]{32}\b/g) || []).map((h) => h.toLowerCase()));
   const hashes = unique([...sha256, ...sha1, ...md5]);
 
   return { urls, ipv4s, emails, hashes };
