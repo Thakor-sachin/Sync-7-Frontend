@@ -24,9 +24,37 @@ const formatBytes = (bytes, decimals = 2) => {
   return `${parseFloat((bytes / Math.pow(k, i)).toFixed(dm))} ${sizes[i]}`;
 };
 
-const bufferToHex = (buffer) => {
+export const bufferToHex = (buffer) => {
   const bytes = new Uint8Array(buffer);
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+};
+
+export const computeBufferDigests = async (buffer, cryptoApi = window.crypto) => {
+  const [sha256Buf, sha512Buf, sha1Buf] = await Promise.all([
+    cryptoApi.subtle.digest('SHA-256', buffer),
+    cryptoApi.subtle.digest('SHA-512', buffer),
+    cryptoApi.subtle.digest('SHA-1', buffer),
+  ]);
+  return {
+    sha256: bufferToHex(sha256Buf),
+    sha512: bufferToHex(sha512Buf),
+    sha1: bufferToHex(sha1Buf),
+  };
+};
+
+export const verifyExpectedHash = (hashes, expectedHash) => {
+  const normalizedExpected = String(expectedHash || '').trim().toLowerCase();
+  if (!hashes || !normalizedExpected) return null;
+  if (normalizedExpected === hashes.sha256) {
+    return { matched: true, algo: 'SHA-256' };
+  }
+  if (normalizedExpected === hashes.sha512) {
+    return { matched: true, algo: 'SHA-512' };
+  }
+  if (normalizedExpected === hashes.sha1) {
+    return { matched: true, algo: 'SHA-1' };
+  }
+  return { matched: false };
 };
 
 function HashVerifier({ onSendToShare }) {
@@ -56,18 +84,9 @@ function HashVerifier({ onSendToShare }) {
       const buffer = await file.arrayBuffer();
       if (reqId !== requestIdRef.current) return;
 
-      const [sha256Buf, sha512Buf, sha1Buf] = await Promise.all([
-        window.crypto.subtle.digest('SHA-256', buffer),
-        window.crypto.subtle.digest('SHA-512', buffer),
-        window.crypto.subtle.digest('SHA-1', buffer),
-      ]);
-
+      const digests = await computeBufferDigests(buffer);
       if (reqId !== requestIdRef.current) return;
-      setHashes({
-        sha256: bufferToHex(sha256Buf),
-        sha512: bufferToHex(sha512Buf),
-        sha1: bufferToHex(sha1Buf),
-      });
+      setHashes(digests);
     } catch (err) {
       if (reqId !== requestIdRef.current) return;
       setError(err?.message || 'Failed to compute file hashes.');
@@ -110,18 +129,7 @@ function HashVerifier({ onSendToShare }) {
   };
 
   const normalizedExpected = expectedHash.trim().toLowerCase();
-  let verificationState = null; // null | { matched: boolean, algo?: string }
-  if (hashes && normalizedExpected) {
-    if (normalizedExpected === hashes.sha256) {
-      verificationState = { matched: true, algo: 'SHA-256' };
-    } else if (normalizedExpected === hashes.sha512) {
-      verificationState = { matched: true, algo: 'SHA-512' };
-    } else if (normalizedExpected === hashes.sha1) {
-      verificationState = { matched: true, algo: 'SHA-1' };
-    } else {
-      verificationState = { matched: false };
-    }
-  }
+  const verificationState = verifyExpectedHash(hashes, expectedHash);
 
   const buildHashSummary = () => {
     if (!selectedFile || !hashes) return '';

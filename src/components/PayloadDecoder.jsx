@@ -43,7 +43,7 @@ const base64ToBytes = (raw) => {
   return bytes;
 };
 
-const decodeBase64Utf8 = (raw) => {
+export const decodeBase64Utf8 = (raw) => {
   const bytes = base64ToBytes(raw);
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
@@ -52,7 +52,7 @@ const decodeBase64Utf8 = (raw) => {
   }
 };
 
-const decodePowerShellBase64 = (raw) => {
+export const decodePowerShellBase64 = (raw) => {
   const match = raw.match(/(?:-e(?:nc(?:odedcommand)?)?\s+)([A-Za-z0-9+/=_-]+)/i);
   const token = match ? match[1] : raw;
   const bytes = base64ToBytes(token);
@@ -62,7 +62,7 @@ const decodePowerShellBase64 = (raw) => {
   return new TextDecoder('utf-16le').decode(bytes);
 };
 
-const decodeUrlRecursive = (raw) => {
+export const decodeUrlRecursive = (raw) => {
   let current = raw;
   let passes = 0;
   for (let i = 0; i < 10; i += 1) {
@@ -80,7 +80,7 @@ const decodeUrlRecursive = (raw) => {
   return { decoded: current, passes };
 };
 
-const decodeHexToText = (raw) => {
+export const decodeHexToText = (raw) => {
   const cleaned = raw
     .trim()
     .replace(/0x/gi, '')
@@ -107,7 +107,7 @@ const formatUnixClaim = (seconds) => {
   return `${date.toLocaleString()} (${date.toISOString()})`;
 };
 
-const inspectJwt = (raw) => {
+export const inspectJwt = (raw) => {
   const token = raw.trim().replace(/^Bearer\s+/i, '');
   const parts = token.split('.');
   if (parts.length !== 3 || !parts[0] || !parts[1]) {

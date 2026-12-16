@@ -319,6 +319,7 @@ function App() {
 
   // Privacy Toolkit callbacks back into main share/retrieve flow
   const handleSendSanitizedFileToShare = (cleanedFile) => {
+    if (!cleanedFile) return;
     setCreatedShare(null);
     setShareError(null);
     setActiveTab('file');
@@ -494,28 +495,28 @@ function App() {
     <div className="min-h-screen bg-[#0b0f19] text-gray-200 flex flex-col justify-between selection:bg-blue-600 selection:text-white">
       
       {/* Navigation */}
-      <header className="border-b border-gray-800 bg-[#0e1726]/80 backdrop-blur-md sticky top-0 z-50 px-6 py-4">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      <header className="border-b border-gray-800 bg-[#0e1726]/80 backdrop-blur-md sticky top-0 z-50 px-4 sm:px-6 py-3.5">
+        <div className="max-w-7xl mx-auto flex flex-wrap xl:flex-nowrap items-center justify-between xl:justify-start gap-x-4 gap-y-3">
           <button
             type="button"
             onClick={() => setActiveView('share')}
-            className="flex items-center space-x-3 text-left order-1"
+            className="flex items-center space-x-2.5 text-left order-1 shrink-0 whitespace-nowrap"
           >
             <div className="bg-gradient-to-tr from-blue-600 to-indigo-600 p-2 rounded-xl shadow-lg shadow-blue-500/20">
-              <Shield className="h-6 w-6 text-white" />
+              <Shield className="h-5 w-5 sm:h-6 sm:w-6 text-white" />
             </div>
-            <span className="font-outfit font-extrabold text-2xl tracking-tight bg-gradient-to-r from-white via-gray-100 to-gray-400 bg-clip-text text-transparent">
+            <span className="font-outfit font-extrabold text-xl sm:text-2xl tracking-tight bg-gradient-to-r from-white via-gray-100 to-gray-400 bg-clip-text text-transparent">
               Sync 7
             </span>
           </button>
 
           {/* Privacy Toolkit View Switcher */}
-          <nav className="w-full 2xl:w-auto flex items-center gap-1 bg-gray-900/70 border border-gray-800 p-1 rounded-2xl order-3 2xl:order-2 overflow-x-auto md:flex-wrap md:justify-center">
+          <nav className="w-full xl:w-auto xl:min-w-0 flex items-center gap-0.5 2xl:gap-1 bg-gray-900/70 border border-gray-800 p-1 rounded-2xl order-3 xl:order-2 overflow-x-auto md:flex-wrap md:justify-center xl:flex-nowrap xl:justify-start">
             {[
               { id: 'share', label: 'PIN Share', icon: Shield },
-              { id: 'metadata-viewer', label: 'Metadata Viewer', icon: FileSearch },
-              { id: 'metadata-remover', label: 'Metadata Remover', icon: Sparkles },
-              { id: 'encryptor', label: 'Text Encryptor', icon: Lock },
+              { id: 'metadata-viewer', label: 'Show meta data', icon: FileSearch },
+              { id: 'metadata-remover', label: 'Remove meta data', icon: Sparkles },
+              { id: 'encryptor', label: 'Text Encrypt/Decrypt', icon: Lock },
               { id: 'ioc-defanger', label: 'IOC Defanger', icon: ShieldAlert },
               { id: 'payload-decoder', label: 'Payload Decoder', icon: Binary },
               { id: 'hash-verifier', label: 'Hash Verifier', icon: Fingerprint },
@@ -524,7 +525,7 @@ function App() {
                 key={id}
                 type="button"
                 onClick={() => setActiveView(id)}
-                className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
+                className={`flex items-center space-x-1 2xl:space-x-1.5 px-2 2xl:px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
                   activeView === id
                     ? 'bg-blue-600 text-white shadow'
                     : 'text-gray-400 hover:text-white hover:bg-gray-800/60'
@@ -537,7 +538,7 @@ function App() {
           </nav>
 
           {/* Health pill */}
-          <div className="flex items-center space-x-2 bg-gray-900/60 border border-gray-800 px-3 py-1.5 rounded-full text-xs order-2 2xl:order-3">
+          <div className="flex items-center space-x-2 bg-gray-900/60 border border-gray-800 px-3 py-1.5 rounded-full text-xs order-2 xl:order-3 xl:ml-auto shrink-0 whitespace-nowrap">
             <span className={`w-2 h-2 rounded-full ${health.status === 'healthy' ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'}`}></span>
             <span className="text-gray-400 hidden sm:inline">System Status:</span>
             <span className={`font-semibold ${health.services?.database === 'healthy' ? 'text-emerald-400' : 'text-amber-400'}`}>
@@ -852,7 +853,7 @@ function App() {
                           className="w-full bg-indigo-600 hover:bg-indigo-500 text-white py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center space-x-2 transition"
                         >
                           <Unlock className="h-3.5 w-3.5" />
-                          <span>Decrypt in Text Encryptor</span>
+                          <span>Decrypt in Text Encrypt/Decrypt</span>
                         </button>
                       )}
                     </div>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ShieldAlert,
   Shield,
@@ -11,40 +11,51 @@ import {
   Unlock,
 } from 'lucide-react';
 
-const defangText = (text) => {
-  if (!text) return '';
+export const defangText = (text) => {
+  if (typeof text !== 'string' || !text) return '';
   return text
     .replace(/\bhttps:\/\//gi, 'hxxps://')
     .replace(/\bhttp:\/\//gi, 'hxxp://')
-    .replace(/(?<![\[(])@(?![\]\)])/g, '[@]')
-    .replace(/(?<![\[(])\.(?![\]\)])/g, '[.]');
+    .replace(/(?<=[^\s\[(\]\)@])@(?=[a-zA-Z0-9.-])/g, '[@]')
+    .replace(/(?<=[a-zA-Z0-9_-])\.(?=[a-zA-Z0-9_-])/g, '[.]');
 };
 
-const refangText = (text) => {
-  if (!text) return '';
+export const refangText = (text) => {
+  if (typeof text !== 'string' || !text) return '';
   return text
-    .replace(/\[:\]/g, ':')
+    .replace(/\[:\/\/\]/g, '://')
+    .replace(/\[:\]|\(:\)/g, ':')
+    .replace(/\bhxxp\[s\]:\/\//gi, 'https://')
     .replace(/\bhxxps:\/\//gi, 'https://')
     .replace(/\bhxxp:\/\//gi, 'http://')
     .replace(/\[(?:\.|dot)\]|\(\.\)/gi, '.')
     .replace(/\[(?:@|at)\]|\(@\)/gi, '@');
 };
 
-const extractIocs = (rawText) => {
+const normalizeExtractedUrl = (rawUrl) => {
+  const trimmed = rawUrl.replace(/[.,;:!?)]+$/, '');
+  const match = trimmed.match(/^(https?:\/\/)([^/?#]+)(.*)$/i);
+  if (!match) return trimmed;
+  return `${match[1].toLowerCase()}${match[2].toLowerCase()}${match[3]}`;
+};
+
+export const extractIocs = (rawText) => {
   const normalized = refangText(rawText);
 
   const unique = (matches) => Array.from(new Set(matches || []));
 
   const rawUrls = normalized.match(/https?:\/\/[^\s"'<>()[\]]+/gi) || [];
-  const urls = unique(rawUrls.map((u) => u.replace(/[.,;:!?)]+$/, '')));
+  const urls = unique(rawUrls.map(normalizeExtractedUrl));
 
   const emails = unique(
-    normalized.match(/\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g)
+    (normalized.match(/\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g) || []).map((e) =>
+      e.toLowerCase()
+    )
   );
 
   const ipv4s = unique(
     normalized.match(
-      /\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b/g
+      /(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\d.])/g
     )
   );
 
@@ -70,20 +81,32 @@ function IocDefanger({ onSendToShare }) {
   const [inputText, setInputText] = useState('');
   const [outputText, setOutputText] = useState('');
   const [extractedCounts, setExtractedCounts] = useState(null);
+  const [noIocsFound, setNoIocsFound] = useState(false);
   const [copiedOutput, setCopiedOutput] = useState(false);
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const runTransform = (nextMode, textValue) => {
+    setCopiedOutput(false);
     if (!textValue.trim()) {
       setOutputText('');
       setExtractedCounts(null);
+      setNoIocsFound(false);
       return;
     }
 
     if (nextMode === 'defang') {
       setExtractedCounts(null);
+      setNoIocsFound(false);
       setOutputText(defangText(textValue));
     } else if (nextMode === 'refang') {
       setExtractedCounts(null);
+      setNoIocsFound(false);
       setOutputText(refangText(textValue));
     } else {
       const iocs = extractIocs(textValue);
@@ -94,7 +117,8 @@ function IocDefanger({ onSendToShare }) {
         hashes: iocs.hashes.length,
       });
       const report = formatExtractedReport(iocs);
-      setOutputText(report || 'No URLs, IPv4 addresses, emails, or hashes detected.');
+      setNoIocsFound(!report);
+      setOutputText(report);
     }
   };
 
@@ -113,6 +137,8 @@ function IocDefanger({ onSendToShare }) {
     setInputText('');
     setOutputText('');
     setExtractedCounts(null);
+    setNoIocsFound(false);
+    setCopiedOutput(false);
   };
 
   const handleCopyOutput = async () => {
@@ -120,7 +146,8 @@ function IocDefanger({ onSendToShare }) {
     try {
       await navigator.clipboard.writeText(outputText);
       setCopiedOutput(true);
-      setTimeout(() => setCopiedOutput(false), 2000);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedOutput(false), 2000);
     } catch {
       // Clipboard blocked
     }
@@ -251,7 +278,11 @@ function IocDefanger({ onSendToShare }) {
             <textarea
               readOnly
               value={outputText}
-              placeholder="Processed IOC output will appear here..."
+              placeholder={
+                noIocsFound
+                  ? 'No URLs, IPv4 addresses, emails, or hashes detected.'
+                  : 'Processed IOC output will appear here...'
+              }
               className="w-full h-56 bg-[#0b0f19] border border-gray-800 rounded-xl p-4 text-xs font-mono text-gray-200 resize-none outline-none"
             />
           </div>

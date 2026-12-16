@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Lock,
   Unlock,
@@ -14,9 +14,9 @@ import {
   Trash2,
 } from 'lucide-react';
 
-const PBKDF2_ITERATIONS = 250000;
+export const PBKDF2_ITERATIONS = 250000;
 
-const toBase64 = (bytes) => {
+export const toBase64 = (bytes) => {
   let binary = '';
   const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   for (let i = 0; i < view.byteLength; i += 1) {
@@ -25,7 +25,7 @@ const toBase64 = (bytes) => {
   return btoa(binary);
 };
 
-const fromBase64 = (b64) => {
+export const fromBase64 = (b64) => {
   try {
     const binary = atob(b64);
     const bytes = new Uint8Array(binary.length);
@@ -38,9 +38,15 @@ const fromBase64 = (b64) => {
   }
 };
 
-const deriveAesKey = async (passphrase, salt, usages, iterations = PBKDF2_ITERATIONS) => {
+export const deriveAesKey = async (
+  passphrase,
+  salt,
+  usages,
+  iterations = PBKDF2_ITERATIONS,
+  cryptoApi = window.crypto
+) => {
   const encoder = new TextEncoder();
-  const baseKey = await window.crypto.subtle.importKey(
+  const baseKey = await cryptoApi.subtle.importKey(
     'raw',
     encoder.encode(passphrase),
     'PBKDF2',
@@ -48,7 +54,7 @@ const deriveAesKey = async (passphrase, salt, usages, iterations = PBKDF2_ITERAT
     ['deriveKey']
   );
 
-  return window.crypto.subtle.deriveKey(
+  return cryptoApi.subtle.deriveKey(
     {
       name: 'PBKDF2',
       salt,
@@ -62,10 +68,109 @@ const deriveAesKey = async (passphrase, salt, usages, iterations = PBKDF2_ITERAT
   );
 };
 
-const generateRandomPassphrase = () => {
+export const encryptTextLocal = async (
+  plaintext,
+  passphrase,
+  cryptoApi = globalThis.crypto
+) => {
+  if (typeof plaintext !== 'string' || !plaintext.trim()) {
+    throw new Error('Plaintext cannot be empty.');
+  }
+  if (typeof passphrase !== 'string' || !passphrase) {
+    throw new Error('Passphrase cannot be empty.');
+  }
+  if (!cryptoApi?.subtle || !cryptoApi?.getRandomValues) {
+    throw new Error('Web Crypto API is unavailable.');
+  }
+
+  const encoder = new TextEncoder();
+  const salt = cryptoApi.getRandomValues(new Uint8Array(16));
+  const iv = cryptoApi.getRandomValues(new Uint8Array(12));
+  const key = await deriveAesKey(passphrase, salt, ['encrypt'], PBKDF2_ITERATIONS, cryptoApi);
+
+  const encryptedBuffer = await cryptoApi.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    encoder.encode(plaintext)
+  );
+
+  return {
+    sync7_encrypted: true,
+    v: 1,
+    alg: 'AES-256-GCM',
+    kdf: 'PBKDF2-SHA256',
+    iterations: PBKDF2_ITERATIONS,
+    salt: toBase64(salt),
+    iv: toBase64(iv),
+    ciphertext: toBase64(encryptedBuffer),
+  };
+};
+
+export const decryptTextLocal = async (
+  rawJson,
+  passphrase,
+  cryptoApi = globalThis.crypto
+) => {
+  if (typeof passphrase !== 'string' || !passphrase) {
+    throw new Error('Passphrase cannot be empty.');
+  }
+  if (!cryptoApi?.subtle) {
+    throw new Error('Web Crypto API is unavailable.');
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(String(rawJson || '').trim());
+  } catch {
+    throw new Error('Encrypted payload must be valid Sync 7 encrypted JSON.');
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Encrypted payload must be valid Sync 7 encrypted JSON.');
+  }
+  if (!parsed.salt || !parsed.iv || !parsed.ciphertext) {
+    throw new Error('Missing required fields (salt, iv, ciphertext) in encrypted payload.');
+  }
+  if (parsed.alg && parsed.alg !== 'AES-256-GCM') {
+    throw new Error(`Unsupported encryption algorithm: ${parsed.alg}`);
+  }
+  if (parsed.kdf && parsed.kdf !== 'PBKDF2-SHA256') {
+    throw new Error(`Unsupported key derivation function: ${parsed.kdf}`);
+  }
+
+  const iterations = Number(parsed.iterations ?? PBKDF2_ITERATIONS);
+  if (!Number.isInteger(iterations) || iterations < 1000 || iterations > 2000000) {
+    throw new Error('Invalid KDF iteration count in encrypted payload.');
+  }
+
+  const salt = fromBase64(parsed.salt);
+  const iv = fromBase64(parsed.iv);
+  const ciphertext = fromBase64(parsed.ciphertext);
+
+  if (salt.byteLength < 8 || iv.byteLength < 12 || ciphertext.byteLength === 0) {
+    throw new Error('Invalid encrypted payload: corrupted salt, IV, or ciphertext length.');
+  }
+
+  const key = await deriveAesKey(passphrase, salt, ['decrypt'], iterations, cryptoApi);
+  try {
+    const decryptedBuffer = await cryptoApi.subtle.decrypt(
+      { name: 'AES-GCM', iv },
+      key,
+      ciphertext
+    );
+    return new TextDecoder().decode(decryptedBuffer);
+  } catch (err) {
+    if (err?.name === 'OperationError') {
+      throw new Error('Decryption failed: incorrect passphrase or tampered ciphertext.');
+    }
+    throw err;
+  }
+};
+
+export const generateRandomPassphrase = (length = 16, cryptoApi = globalThis.crypto) => {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*';
-  const randomBytes = new Uint8Array(16);
-  window.crypto.getRandomValues(randomBytes);
+  const randomBytes = new Uint8Array(length);
+  cryptoApi.getRandomValues(randomBytes);
   return Array.from(randomBytes, (b) => chars[b % chars.length]).join('');
 };
 
@@ -78,8 +183,15 @@ function TextEncryptor({ initialPayload = '', requestKey = 0, onSendToShare }) {
   const [error, setError] = useState(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [copiedOutput, setCopiedOutput] = useState(false);
+  const copyTimerRef = useRef(null);
 
-  const webCryptoAvailable = Boolean(window.crypto && window.crypto.subtle);
+  const webCryptoAvailable = Boolean(globalThis.crypto && globalThis.crypto.subtle);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (initialPayload) {
@@ -87,6 +199,7 @@ function TextEncryptor({ initialPayload = '', requestKey = 0, onSendToShare }) {
       setInputText(initialPayload);
       setOutputText('');
       setError(null);
+      setCopiedOutput(false);
     }
   }, [initialPayload, requestKey]);
 
@@ -94,6 +207,7 @@ function TextEncryptor({ initialPayload = '', requestKey = 0, onSendToShare }) {
     setMode(nextMode);
     setOutputText('');
     setError(null);
+    setCopiedOutput(false);
   };
 
   const handleClear = () => {
@@ -101,6 +215,7 @@ function TextEncryptor({ initialPayload = '', requestKey = 0, onSendToShare }) {
     setPassphrase('');
     setOutputText('');
     setError(null);
+    setCopiedOutput(false);
   };
 
   const handleProcess = async (e) => {
@@ -109,82 +224,50 @@ function TextEncryptor({ initialPayload = '', requestKey = 0, onSendToShare }) {
       setError('Web Crypto API is unavailable. Open this app on localhost or HTTPS.');
       return;
     }
-    if (!inputText.trim() || !passphrase) return;
+    if (!inputText.trim()) {
+      setError(
+        mode === 'encrypt'
+          ? 'Please enter plaintext to encrypt.'
+          : 'Please paste an encrypted JSON payload to decrypt.'
+      );
+      return;
+    }
+    if (!passphrase) {
+      setError('Please enter a passphrase.');
+      return;
+    }
 
     setIsProcessing(true);
     setError(null);
     setOutputText('');
+    setCopiedOutput(false);
 
     try {
       if (mode === 'encrypt') {
-        const encoder = new TextEncoder();
-        const salt = window.crypto.getRandomValues(new Uint8Array(16));
-        const iv = window.crypto.getRandomValues(new Uint8Array(12));
-        const key = await deriveAesKey(passphrase, salt, ['encrypt']);
-
-        const encryptedBuffer = await window.crypto.subtle.encrypt(
-          { name: 'AES-GCM', iv },
-          key,
-          encoder.encode(inputText)
-        );
-
-        const payload = {
-          sync7_encrypted: true,
-          v: 1,
-          alg: 'AES-256-GCM',
-          kdf: 'PBKDF2-SHA256',
-          iterations: PBKDF2_ITERATIONS,
-          salt: toBase64(salt),
-          iv: toBase64(iv),
-          ciphertext: toBase64(encryptedBuffer),
-        };
+        const payload = await encryptTextLocal(inputText, passphrase);
         setOutputText(JSON.stringify(payload, null, 2));
       } else {
-        let parsed;
-        try {
-          parsed = JSON.parse(inputText.trim());
-        } catch {
-          throw new Error('Encrypted payload must be valid Sync 7 encrypted JSON.');
-        }
-
-        if (!parsed?.salt || !parsed?.iv || !parsed?.ciphertext) {
-          throw new Error('Missing required fields (salt, iv, ciphertext) in encrypted payload.');
-        }
-
-        const iterations = Number(parsed.iterations ?? PBKDF2_ITERATIONS);
-        if (!Number.isInteger(iterations) || iterations < 1000 || iterations > 2000000) {
-          throw new Error('Invalid KDF iteration count in encrypted payload.');
-        }
-
-        const salt = fromBase64(parsed.salt);
-        const iv = fromBase64(parsed.iv);
-        const ciphertext = fromBase64(parsed.ciphertext);
-
-        const key = await deriveAesKey(passphrase, salt, ['decrypt'], iterations);
-        const decryptedBuffer = await window.crypto.subtle.decrypt(
-          { name: 'AES-GCM', iv },
-          key,
-          ciphertext
-        );
-        setOutputText(new TextDecoder().decode(decryptedBuffer));
+        const plaintext = await decryptTextLocal(inputText, passphrase);
+        setOutputText(plaintext);
       }
     } catch (err) {
-      if (mode === 'decrypt' && err?.name === 'OperationError') {
-        setError('Decryption failed: incorrect passphrase or tampered ciphertext.');
-      } else {
-        setError(err?.message || 'Cryptographic operation failed.');
-      }
+      setError(err?.message || 'Cryptographic operation failed.');
     } finally {
       setIsProcessing(false);
     }
   };
 
   const handleCopyOutput = async () => {
-    if (!outputText || !navigator.clipboard?.writeText) return;
+    if (!outputText) return;
+    if (!navigator.clipboard?.writeText) {
+      setError('Could not copy to clipboard automatically. Please copy manually.');
+      return;
+    }
     try {
       await navigator.clipboard.writeText(outputText);
       setCopiedOutput(true);
-      setTimeout(() => setCopiedOutput(false), 2000);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedOutput(false), 2000);
     } catch {
       setError('Could not copy to clipboard automatically. Please copy manually.');
     }
@@ -201,7 +284,7 @@ function TextEncryptor({ initialPayload = '', requestKey = 0, onSendToShare }) {
               <span>Zero-Knowledge AES-256-GCM (Web Crypto API)</span>
             </div>
             <h2 className="text-2xl font-outfit font-extrabold text-white pt-1">
-              Text Encryptor
+              Text Encrypt/Decrypt
             </h2>
             <p className="text-xs text-gray-400">
               Encrypt sensitive text locally with a passphrase before generating a Sync 7 PIN, or decrypt a received payload.
@@ -287,8 +370,13 @@ function TextEncryptor({ initialPayload = '', requestKey = 0, onSendToShare }) {
                 <button
                   type="button"
                   onClick={() => {
+                    if (!webCryptoAvailable) {
+                      setError('Web Crypto API is unavailable. Open this app on localhost or HTTPS.');
+                      return;
+                    }
                     setPassphrase(generateRandomPassphrase());
                     setShowPassphrase(true);
+                    setError(null);
                   }}
                   className="text-[11px] text-blue-400 hover:text-blue-300 font-semibold transition"
                 >
