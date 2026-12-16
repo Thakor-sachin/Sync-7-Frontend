@@ -200,6 +200,50 @@ export function getMetadataCapability(fileOrName, mimeType = '', fileType = '') 
   };
 }
 
+export function parseExiftoolStderr(rawText = '', exitCode = 0) {
+  const lines = String(rawText || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  const warnings = [];
+  const errors = [];
+
+  for (const line of lines) {
+    if (/^warning\s*:/i.test(line)) {
+      const cleanWarning = line.replace(/\s+-\s+\/.*$/, '').trim();
+      if (cleanWarning && !warnings.includes(cleanWarning)) {
+        warnings.push(cleanWarning);
+      }
+    } else {
+      errors.push(line);
+    }
+  }
+
+  const exitOk = exitCode === 0 || exitCode === undefined || exitCode === null;
+  return {
+    warnings,
+    errors,
+    hasFatalError: !exitOk || errors.length > 0,
+    isWarningOnly: exitOk && warnings.length > 0 && errors.length === 0,
+  };
+}
+
+function mergeUniqueWarnings(...lists) {
+  const seen = new Set();
+  const merged = [];
+  for (const list of lists) {
+    for (const item of list || []) {
+      const normalized = String(item || '').trim();
+      if (normalized && !seen.has(normalized)) {
+        seen.add(normalized);
+        merged.push(normalized);
+      }
+    }
+  }
+  return merged;
+}
+
 export function hasOrientationTag(metadata) {
   if (!metadata || typeof metadata !== 'object') return false;
   return Object.entries(metadata).some(([key, value]) => {
@@ -695,6 +739,7 @@ export function buildMetadataReport(sanitizedMetadata, file, extras = {}) {
     isPdf,
     hasPdfMetadata,
     hasStrippableMetadata,
+    warnings: Array.isArray(extras.warnings) ? extras.warnings : [],
     totalTagCount: allTags.length,
     sections,
     allTags,
@@ -714,6 +759,7 @@ async function runParseMetadataWithRecovery(file, options = {}) {
   const execute = () =>
     runExiftoolSerialized(async () => {
       let result;
+      let warnings = [];
       try {
         result = await parseFn(file, baseOptions);
       } catch (err) {
@@ -745,7 +791,18 @@ async function runParseMetadataWithRecovery(file, options = {}) {
         result = await parseFn(file, retryOptions);
       }
 
-      return result;
+      if (result && !result.success) {
+        const stderrInfo = parseExiftoolStderr(result.error, result.exitCode);
+        if (stderrInfo.isWarningOnly) {
+          warnings = stderrInfo.warnings;
+          result = await parseFn(file, {
+            ...baseOptions,
+            args: [...baseOptions.args, '-q', '-q'],
+          });
+        }
+      }
+
+      return { result, warnings };
     });
 
   return execute();
@@ -755,7 +812,7 @@ export async function inspectMetadataLocal(file, options = {}) {
   validateMetadataFile(file);
 
   // Pass browser File object directly without converting to ArrayBuffer/Uint8Array first
-  const result = await runParseMetadataWithRecovery(file, options);
+  const { result, warnings } = await runParseMetadataWithRecovery(file, options);
 
   if (!result || !result.success) {
     if (result?.error && isRecoverableWasmError(result.error)) {
@@ -773,6 +830,7 @@ export async function inspectMetadataLocal(file, options = {}) {
 
   const sanitized = sanitizeExiftoolMetadata(firstRecord, file.name || '');
   const extras = options.skipExtras ? {} : await computeSmallFileExtras(file);
+  extras.warnings = warnings;
   return buildMetadataReport(sanitized, file, extras);
 }
 
@@ -847,7 +905,26 @@ async function runWriteMetadataWithRecovery(file, tags, writeOptions, options = 
       result = await writeFn(file, tags, retryOptions);
     }
 
-    return { result, writeError };
+    let warnings = [];
+    if (!writeError && result && !result.success) {
+      const stderrInfo = parseExiftoolStderr(result.error, result.exitCode);
+      if (
+        stderrInfo.isWarningOnly &&
+        !/No writable tags set/i.test(result.error || '')
+      ) {
+        warnings = stderrInfo.warnings;
+        result = await writeFn(
+          file,
+          tags,
+          {
+            ...writeOptions,
+            args: [...(writeOptions.args || []), '-q', '-q'],
+          }
+        );
+      }
+    }
+
+    return { result, writeError, warnings };
   });
 }
 
@@ -895,6 +972,7 @@ export async function stripMetadataWithDetails(file, options = {}) {
   let method = null;
   let result = null;
   let writeError = null;
+  let writeWarnings = [];
 
   // For PDFs, use pdf-lib directly unless caller explicitly supplies writeFn or disables fallback
   const tryExiftoolFirst = !isPdf || Boolean(options.writeFn) || Boolean(options.disablePdfFallback);
@@ -905,7 +983,7 @@ export async function stripMetadataWithDetails(file, options = {}) {
         ...writeOptions,
         args: [...(writeOptions.args || []), '-all=', '-tagsFromFile', '@', '-Orientation'],
       };
-      ({ result, writeError } = await runWriteMetadataWithRecovery(
+      ({ result, writeError, warnings: writeWarnings } = await runWriteMetadataWithRecovery(
         file,
         {},
         orientationWriteOptions,
@@ -914,7 +992,7 @@ export async function stripMetadataWithDetails(file, options = {}) {
 
       // If Orientation could not be copied back in this container, retry plain -all=
       if (!result || !result.success) {
-        ({ result, writeError } = await runWriteMetadataWithRecovery(
+        ({ result, writeError, warnings: writeWarnings } = await runWriteMetadataWithRecovery(
           file,
           { all: '' },
           writeOptions,
@@ -922,7 +1000,7 @@ export async function stripMetadataWithDetails(file, options = {}) {
         ));
       }
     } else {
-      ({ result, writeError } = await runWriteMetadataWithRecovery(
+      ({ result, writeError, warnings: writeWarnings } = await runWriteMetadataWithRecovery(
         file,
         { all: '' },
         writeOptions,
@@ -1006,12 +1084,19 @@ export async function stripMetadataWithDetails(file, options = {}) {
       (afterReport ? hasOrientationTag(afterReport.rawMetadata) : true)
   );
 
+  const warnings = mergeUniqueWarnings(
+    beforeReport?.warnings,
+    writeWarnings,
+    afterReport?.warnings
+  );
+
   return {
     file: cleanedFile,
     method,
     capability: capabilityInfo.label,
     capabilityInfo,
     orientationPreserved,
+    warnings,
     beforeTagCount: beforeReport ? beforeReport.totalTagCount : null,
     afterTagCount: afterReport ? afterReport.totalTagCount : null,
     beforePrivacyWarningCount: beforeReport ? beforeReport.privacyWarnings.length : null,
@@ -1060,6 +1145,7 @@ export async function runBatchMetadataCheck(files, options = {}) {
       postStripPrivacyCount: null,
       report: null,
       afterReport: null,
+      warnings: [],
       error: null,
     };
 
@@ -1073,6 +1159,7 @@ export async function runBatchMetadataCheck(files, options = {}) {
       item.privacyWarningCount = report.privacyWarnings.length;
       item.hasGpsRisk = report.hasGpsRisk;
       item.hasPrivacyRisk = report.hasPrivacyRisk;
+      item.warnings = report.warnings || [];
       item.report = report;
       item.inspectStatus = 'ok';
     } catch (err) {
@@ -1103,6 +1190,7 @@ export async function runBatchMetadataCheck(files, options = {}) {
         item.postStripPrivacyCount = stripDetails.afterPrivacyWarningCount;
         item.removedTags = stripDetails.removedTags;
         item.remainingTags = stripDetails.remainingTags;
+        item.warnings = mergeUniqueWarnings(item.warnings, stripDetails.warnings);
         item.afterReport = stripDetails.afterReport;
       } catch (err) {
         item.stripStatus = err?.stripStatus === 'unsupported' ? 'unsupported' : 'error';

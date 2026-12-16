@@ -22,6 +22,7 @@ import {
   detectPrivacyWarnings,
   getMetadataCapability,
   hasOrientationTag,
+  parseExiftoolStderr,
   inspectMetadataLocal,
   inspectFileMetadata,
   stripMetadataLocal,
@@ -410,6 +411,90 @@ test('removeFileMetadata removes real EXIF, GPS, Author, XMP, and IPTC tags leav
   assert.ok(details.remainingTags.some((t) => t.key === 'File:ImageWidth'));
 });
 
+test('parseExiftoolStderr separates non-fatal warnings from fatal errors and strips virtual paths', () => {
+  const warnOnly = parseExiftoolStderr(
+    'Warning: ICC_Profile deleted. Image colors may be affected - /with_icc.jpg\n',
+    0
+  );
+  assert.equal(warnOnly.isWarningOnly, true);
+  assert.equal(warnOnly.hasFatalError, false);
+  assert.deepEqual(warnOnly.warnings, [
+    'Warning: ICC_Profile deleted. Image colors may be affected',
+  ]);
+
+  const fatal = parseExiftoolStderr(
+    "Warning: [minor] Minor issue - /file.wav\nError: Can't currently write RIFF WAVE files - /file.wav",
+    1
+  );
+  assert.equal(fatal.isWarningOnly, false);
+  assert.equal(fatal.hasFatalError, true);
+  assert.equal(fatal.errors.length, 1);
+});
+
+test('removeFileMetadata handles real ICC_Profile deletion warning non-fatally and strips EXIF/GPS', async () => {
+  const baseBytes = await fs.readFile(path.resolve('tests/fixtures/sample_exif.jpg'));
+  const iccBody = Buffer.alloc(132);
+  iccBody[3] = 132;
+  iccBody.write('acsp', 36, 'ascii');
+  const app2Payload = Buffer.concat([Buffer.from('ICC_PROFILE\0\x01\x01', 'latin1'), iccBody]);
+  const app2Segment = Buffer.concat([
+    Buffer.from([0xff, 0xe2, ((app2Payload.length + 2) >> 8) & 0xff, (app2Payload.length + 2) & 0xff]),
+    app2Payload,
+  ]);
+  const jpegWithIcc = Buffer.concat([baseBytes.subarray(0, 2), app2Segment, baseBytes.subarray(2)]);
+  const iccFile = new File([jpegWithIcc], 'icc_photo.jpg', { type: 'image/jpeg' });
+
+  const details = await removeFileMetadata(iccFile, { fetch: nodeWasmFetch });
+  assert.ok(details.file instanceof File);
+  assert.ok(details.file.size > 0);
+  assert.equal(details.afterPrivacyWarningCount, 0);
+  assert.ok(
+    details.warnings.some((w) => /ICC_Profile deleted/i.test(w)),
+    `Expected ICC_Profile warning, got: ${JSON.stringify(details.warnings)}`
+  );
+  assert.equal(details.afterReport.rawMetadata['IFD0:Make'], undefined);
+  assert.equal(details.afterReport.rawMetadata['GPS:GPSLatitude'], undefined);
+});
+
+test('inspectMetadataLocal retries with -q -q on warning-only stderr and throws on fatal errors', async () => {
+  const sampleFile = new File([new Uint8Array([1, 2, 3])], 'warn.jpg', { type: 'image/jpeg' });
+  let calls = 0;
+  const report = await inspectMetadataLocal(sampleFile, {
+    skipExtras: true,
+    parseFn: async (_f, opts) => {
+      calls += 1;
+      if (calls === 1) {
+        return {
+          success: false,
+          exitCode: 0,
+          error: 'Warning: [minor] Unrecognized MakerNotes - /warn.jpg',
+        };
+      }
+      assert.ok(opts.args.includes('-q'));
+      return {
+        success: true,
+        exitCode: 0,
+        data: [{ 'File:FileType': 'JPEG', 'File:MIMEType': 'image/jpeg' }],
+      };
+    },
+  });
+  assert.equal(calls, 2);
+  assert.deepEqual(report.warnings, ['Warning: [minor] Unrecognized MakerNotes']);
+
+  await assert.rejects(
+    () =>
+      inspectMetadataLocal(sampleFile, {
+        skipExtras: true,
+        parseFn: async () => ({
+          success: false,
+          exitCode: 1,
+          error: 'Error: Corrupted file header - /warn.jpg',
+        }),
+      }),
+    /Corrupted file header/
+  );
+});
+
 const CACHE_DIR = path.resolve('node_modules/.cache/sync7-meta-test');
 let cachedModulePromise = null;
 
@@ -556,6 +641,7 @@ test('MetadataActionControls renders action buttons, error banners, stripped con
         afterSha256: 'bbbb2222',
         removedTags: [{ key: 'PDF:Author' }, { key: 'PDF:Title' }],
         remainingTags: [{ key: 'File:FileType' }],
+        warnings: ['Warning: ICC_Profile deleted. Image colors may be affected'],
         method: 'pdf-lib-fallback',
         orientationPreserved: false,
       },
@@ -584,6 +670,10 @@ test('MetadataActionControls renders action buttons, error banners, stripped con
   assert.match(html, /File:FileType/);
   assert.match(html, /Inspect Stripped/);
   assert.match(html, /Send Cleaned File to PIN Share/);
+  assert.match(html, /aria-label="ExifTool warnings"/);
+  assert.match(html, /ExifTool Non-Fatal Warning/);
+  assert.match(html, /Warning: ICC_Profile deleted\. Image colors may be affected/);
+  assert.doesNotMatch(html, /Inspection \/ Strip Error/);
 
   const inspectOnlyHtml = renderToStaticMarkup(
     React.createElement(MetadataActionControls, {

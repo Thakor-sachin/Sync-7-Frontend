@@ -45,6 +45,7 @@ function buildStripSummaryFromBatchItem(item) {
     afterSha256: item.afterReport?.sha256 || null,
     removedTags: item.removedTags || [],
     remainingTags: item.remainingTags || [],
+    warnings: item.warnings || [],
     afterReport: item.afterReport || null,
     method: item.stripMethod,
     orientationPreserved: item.orientationPreserved,
@@ -177,6 +178,7 @@ export function MetadataActionControls({
   cleanedFile,
   cleanedDownloadUrl = '',
   stripSummary = null,
+  warnings = null,
   downloadedNotice,
   mode,
   onInspect,
@@ -193,6 +195,13 @@ export function MetadataActionControls({
   const downloadFilename = cleanedFile
     ? buildCleanedDownloadName(selectedFile?.name || cleanedFile.name)
     : '';
+  const activeWarnings = Array.from(
+    new Set([
+      ...(Array.isArray(warnings) ? warnings : []),
+      ...(Array.isArray(metadataResult?.warnings) ? metadataResult.warnings : []),
+      ...(Array.isArray(stripSummary?.warnings) ? stripSummary.warnings : []),
+    ])
+  );
 
   return (
     <div className="space-y-4">
@@ -205,6 +214,26 @@ export function MetadataActionControls({
           <div className="space-y-1">
             <p className="font-semibold text-red-200">Inspection / Strip Error</p>
             <p className="text-xs leading-relaxed text-red-300/90">{error}</p>
+          </div>
+        </div>
+      )}
+
+      {activeWarnings.length > 0 && (
+        <div
+          role="status"
+          aria-label="ExifTool warnings"
+          className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-3 text-xs text-amber-200"
+        >
+          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <p className="font-semibold text-amber-200">
+              ExifTool Non-Fatal {activeWarnings.length === 1 ? 'Warning' : `Warnings (${activeWarnings.length})`}
+            </p>
+            <ul className="space-y-0.5 text-amber-200/90 font-mono text-[11px] list-disc list-inside">
+              {activeWarnings.map((warn) => (
+                <li key={warn}>{warn}</li>
+              ))}
+            </ul>
           </div>
         </div>
       )}
@@ -1143,6 +1172,7 @@ export default function MetadataTool({ initialMode = 'viewer', onSendToShare }) 
         afterSha256: details.afterReport?.sha256 || null,
         removedTags: details.removedTags || [],
         remainingTags: details.remainingTags || [],
+        warnings: details.warnings || [],
         afterReport: details.afterReport || null,
         method: details.method,
         capability: details.capability,
