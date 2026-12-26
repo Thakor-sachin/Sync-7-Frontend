@@ -33,7 +33,13 @@ export const refangText = (text) => {
 };
 
 const normalizeExtractedUrl = (rawUrl) => {
-  const trimmed = rawUrl.replace(/[.,;:!?)]+$/, '');
+  let trimmed = rawUrl.replace(/[.,;:!?]+$/, '');
+  while (trimmed.endsWith(')')) {
+    const opens = (trimmed.match(/\(/g) || []).length;
+    const closes = (trimmed.match(/\)/g) || []).length;
+    if (closes <= opens) break;
+    trimmed = trimmed.slice(0, -1).replace(/[.,;:!?]+$/, '');
+  }
   const match = trimmed.match(/^(https?:\/\/)([^/?#]+)(.*)$/i);
   if (!match) return trimmed;
   return `${match[1].toLowerCase()}${match[2].toLowerCase()}${match[3]}`;
@@ -44,7 +50,8 @@ export const extractIocs = (rawText) => {
 
   const unique = (matches) => Array.from(new Set(matches || []));
 
-  const rawUrls = normalized.match(/https?:\/\/[^\s"'<>()[\]]+/gi) || [];
+  const rawUrls =
+    normalized.match(/https?:\/\/(?:[^\s"'<>()[\]]+|\([^\s"'<>()[\]]*\))+/gi) || [];
   const urls = unique(rawUrls.map(normalizeExtractedUrl));
 
   const emails = unique(
@@ -55,7 +62,7 @@ export const extractIocs = (rawText) => {
 
   const ipv4s = unique(
     normalized.match(
-      /(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\d.])/g
+      /(?<![\w.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?!\w|\.\w)/g
     )
   );
 
@@ -76,6 +83,47 @@ const formatExtractedReport = ({ urls, ipv4s, emails, hashes }) => {
   return sections.join('\n\n');
 };
 
+export const copyTextWithFallback = async (
+  text,
+  { nav = typeof navigator !== 'undefined' ? navigator : null, doc = typeof document !== 'undefined' ? document : null } = {}
+) => {
+  if (!text) return false;
+  if (nav?.clipboard?.writeText) {
+    try {
+      await nav.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to DOM copy fallback
+    }
+  }
+
+  if (doc?.createElement && doc?.body && typeof doc.execCommand === 'function') {
+    const helper = doc.createElement('textarea');
+    helper.value = text;
+    helper.setAttribute?.('readonly', '');
+    helper.setAttribute?.('aria-hidden', 'true');
+    if (helper.style) {
+      helper.style.position = 'fixed';
+      helper.style.left = '-9999px';
+      helper.style.top = '0';
+    }
+    doc.body.appendChild(helper);
+    try {
+      helper.select?.();
+      helper.setSelectionRange?.(0, text.length);
+      if (doc.execCommand('copy')) {
+        return true;
+      }
+    } catch {
+      // Fall through to explicit failure
+    } finally {
+      doc.body.removeChild(helper);
+    }
+  }
+
+  throw new Error('Could not copy to clipboard automatically. Please copy the output manually.');
+};
+
 function IocDefanger({ onSendToShare }) {
   const [mode, setMode] = useState('defang'); // 'defang' | 'refang' | 'extract'
   const [inputText, setInputText] = useState('');
@@ -83,6 +131,7 @@ function IocDefanger({ onSendToShare }) {
   const [extractedCounts, setExtractedCounts] = useState(null);
   const [noIocsFound, setNoIocsFound] = useState(false);
   const [copiedOutput, setCopiedOutput] = useState(false);
+  const [copyError, setCopyError] = useState('');
   const copyTimerRef = useRef(null);
 
   useEffect(() => {
@@ -93,6 +142,7 @@ function IocDefanger({ onSendToShare }) {
 
   const runTransform = (nextMode, textValue) => {
     setCopiedOutput(false);
+    setCopyError('');
     if (!textValue.trim()) {
       setOutputText('');
       setExtractedCounts(null);
@@ -139,17 +189,22 @@ function IocDefanger({ onSendToShare }) {
     setExtractedCounts(null);
     setNoIocsFound(false);
     setCopiedOutput(false);
+    setCopyError('');
   };
 
   const handleCopyOutput = async () => {
-    if (!outputText || !navigator.clipboard?.writeText) return;
+    if (!outputText) return;
+    setCopyError('');
     try {
-      await navigator.clipboard.writeText(outputText);
+      await copyTextWithFallback(outputText);
       setCopiedOutput(true);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
       copyTimerRef.current = setTimeout(() => setCopiedOutput(false), 2000);
-    } catch {
-      // Clipboard blocked
+    } catch (err) {
+      setCopiedOutput(false);
+      setCopyError(
+        err?.message || 'Could not copy to clipboard automatically. Please copy the output manually.'
+      );
     }
   };
 
@@ -285,6 +340,15 @@ function IocDefanger({ onSendToShare }) {
               }
               className="w-full h-56 bg-[#0b0f19] border border-gray-800 rounded-xl p-4 text-xs font-mono text-gray-200 resize-none outline-none"
             />
+
+            {copyError && (
+              <div
+                role="alert"
+                className="bg-red-500/10 border border-red-500/20 text-red-300 text-xs px-3 py-2 rounded-xl"
+              >
+                {copyError}
+              </div>
+            )}
           </div>
 
           {outputText && onSendToShare && (

@@ -174,7 +174,7 @@ test('TextEncryptor encrypts with PBKDF2-SHA256 + AES-256-GCM, decrypts, and rej
 
 test('IocDefanger defangs, refangs, and extracts deduplicated IOCs accurately', async () => {
   const { defanger } = await loadCyberToolModules();
-  const { defangText, refangText, extractIocs, default: IocDefanger } = defanger;
+  const { defangText, refangText, extractIocs, copyTextWithFallback, default: IocDefanger } = defanger;
 
   assert.equal(defangText('https://evil.com/login'), 'hxxps://evil[.]com/login');
   assert.equal(defangText('http://192.168.1.50/a.exe'), 'hxxp://192[.]168[.]1[.]50/a[.]exe');
@@ -220,6 +220,93 @@ test('IocDefanger defangs, refangs, and extracts deduplicated IOCs accurately', 
     emails: [],
     hashes: [],
   });
+
+  // Version-like 4-part strings and balanced vs unbalanced URL parentheses
+  const edgeLog = `
+    Build v1.2.3.4 deployed alongside v2.0.1 and host 192.0.2.55.
+    Ref: https://example.com/doc_(v1) and https://example.com/doc_(v2).
+    Markdown [click](https://evil.com/md) and (https://evil.com/wrapped.)
+  `;
+  const edgeExtracted = extractIocs(edgeLog);
+  assert.deepEqual(edgeExtracted.ipv4s, ['192.0.2.55']);
+  assert.deepEqual(edgeExtracted.urls, [
+    'https://example.com/doc_(v1)',
+    'https://example.com/doc_(v2)',
+    'https://evil.com/md',
+    'https://evil.com/wrapped',
+  ]);
+
+  // Copy handler helper: Clipboard API success, DOM execCommand fallback, and visible error rejection
+  let clipboardWritten = '';
+  const okDirect = await copyTextWithFallback('ioc-line', {
+    nav: {
+      clipboard: {
+        writeText: async (txt) => {
+          clipboardWritten = txt;
+        },
+      },
+    },
+    doc: null,
+  });
+  assert.equal(okDirect, true);
+  assert.equal(clipboardWritten, 'ioc-line');
+
+  const appended = [];
+  const removed = [];
+  const fakeTextarea = {
+    value: '',
+    style: {},
+    setAttribute() {},
+    focus() {},
+    select() {},
+    setSelectionRange() {},
+  };
+  const fakeDoc = {
+    createElement: (tag) => {
+      assert.equal(tag, 'textarea');
+      return fakeTextarea;
+    },
+    body: {
+      appendChild: (el) => appended.push(el),
+      removeChild: (el) => removed.push(el),
+    },
+    execCommand: (cmd) => {
+      assert.equal(cmd, 'copy');
+      return true;
+    },
+  };
+  const okFallback = await copyTextWithFallback('fallback-text', {
+    nav: {
+      clipboard: {
+        writeText: async () => {
+          throw new Error('NotAllowedError');
+        },
+      },
+    },
+    doc: fakeDoc,
+  });
+  assert.equal(okFallback, true);
+  assert.equal(fakeTextarea.value, 'fallback-text');
+  assert.equal(appended.length, 1);
+  assert.equal(removed.length, 1);
+
+  await assert.rejects(
+    () =>
+      copyTextWithFallback('fail-text', {
+        nav: {
+          clipboard: {
+            writeText: async () => {
+              throw new Error('NotAllowedError');
+            },
+          },
+        },
+        doc: {
+          ...fakeDoc,
+          execCommand: () => false,
+        },
+      }),
+    /Could not copy to clipboard automatically/
+  );
 
   const html = renderToStaticMarkup(React.createElement(IocDefanger, { onSendToShare: () => {} }));
   assert.match(html, /IOC Defanger/);
