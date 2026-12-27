@@ -622,19 +622,14 @@ function App() {
           <button
             type="button"
             onClick={() => setActiveView('share')}
-            className="flex items-center space-x-2 text-left order-1 shrink-0 whitespace-nowrap rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b82f6]"
+            className="flex items-center gap-2.5 text-left order-1 shrink-0 whitespace-nowrap rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b82f6]"
           >
             <div className="bg-[#162238] border border-[#1e293b] p-1.5 2xl:p-2 rounded-xl">
               <Shield className="h-4 w-4 2xl:h-5 2xl:w-5 text-[#2563eb]" aria-hidden="true" />
             </div>
-            <div className="flex items-baseline space-x-1.5">
-              <span className="font-outfit font-bold text-base sm:text-lg 2xl:text-xl tracking-tight text-white">
-                Sync 7
-              </span>
-              <span className="text-[10px] 2xl:text-[11px] font-medium text-[#94a3b8]">
-                v1.2.0
-              </span>
-            </div>
+            <span className="font-outfit font-bold text-base sm:text-lg 2xl:text-xl tracking-tight text-white">
+              Sync 7
+            </span>
           </button>
 
           {/* Privacy Toolkit View Switcher */}
