@@ -23,8 +23,6 @@ import {
   ShieldAlert,
   Binary,
   Fingerprint,
-  User,
-  Settings,
   KeyRound
 } from 'lucide-react';
 import MetadataTool from './components/MetadataTool';
@@ -670,46 +668,26 @@ function App() {
             ))}
           </nav>
 
-          {/* Health pill, settings & user icons */}
-          <div className="flex items-center space-x-1.5 2xl:space-x-2 order-2 xl:order-3 shrink-0 whitespace-nowrap">
-            <div className="flex items-center space-x-1.5 2xl:space-x-2 bg-[#131c2e] border border-[#1e293b] px-2.5 2xl:px-3 py-1.5 rounded-full text-[11px] 2xl:text-xs">
-              <span
-                className={`w-2 h-2 rounded-full ${health.status === 'healthy' ? 'bg-[#22c55e]' : 'bg-amber-500 animate-pulse'}`}
-                aria-hidden="true"
-              ></span>
-              <span className="text-[#94a3b8] hidden sm:inline">System Status:</span>
-              <span className={`font-semibold ${health.services?.database === 'healthy' ? 'text-[#22c55e]' : 'text-amber-400'}`}>
-                {health.services?.database === 'healthy' ? 'Healthy' : 'Degraded'}
-              </span>
-              <button
-                type="button"
-                onClick={getSystemStatus}
-                disabled={healthLoading}
-                aria-label="Refresh system status"
-                title="Refresh Status"
-                className="hover:text-white text-[#94a3b8] transition-colors duration-200 ml-0.5 p-0.5 rounded-md hover:bg-[#162238] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b82f6]"
-              >
-                <RefreshCw className={`h-3 w-3 ${healthLoading ? 'animate-spin text-[#2563eb]' : ''}`} aria-hidden="true" />
-              </button>
-            </div>
-
-            <div
-              className="w-7 h-7 2xl:w-8 2xl:h-8 rounded-lg bg-[#131c2e] border border-[#1e293b] flex items-center justify-center text-[#94a3b8]"
-              title="Security Preferences"
-              aria-label="Security preferences"
-              role="img"
+          {/* Health pill */}
+          <div className="flex items-center space-x-1.5 2xl:space-x-2 bg-[#131c2e] border border-[#1e293b] px-2.5 2xl:px-3 py-1.5 rounded-full text-[11px] 2xl:text-xs order-2 xl:order-3 shrink-0 whitespace-nowrap">
+            <span
+              className={`w-2 h-2 rounded-full ${health.status === 'healthy' ? 'bg-[#22c55e]' : 'bg-amber-500 animate-pulse'}`}
+              aria-hidden="true"
+            ></span>
+            <span className="text-[#94a3b8] hidden sm:inline">System Status:</span>
+            <span className={`font-semibold ${health.services?.database === 'healthy' ? 'text-[#22c55e]' : 'text-amber-400'}`}>
+              {health.services?.database === 'healthy' ? 'Healthy' : 'Degraded'}
+            </span>
+            <button
+              type="button"
+              onClick={getSystemStatus}
+              disabled={healthLoading}
+              aria-label="Refresh system status"
+              title="Refresh Status"
+              className="hover:text-white text-[#94a3b8] transition-colors duration-200 ml-0.5 p-0.5 rounded-md hover:bg-[#162238] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b82f6]"
             >
-              <Settings className="h-3.5 w-3.5 2xl:h-4 2xl:w-4" aria-hidden="true" />
-            </div>
-
-            <div
-              className="w-7 h-7 2xl:w-8 2xl:h-8 rounded-lg bg-[#131c2e] border border-[#1e293b] flex items-center justify-center text-[#94a3b8]"
-              title="Anonymous Session (No account required)"
-              aria-label="Anonymous session"
-              role="img"
-            >
-              <User className="h-3.5 w-3.5 2xl:h-4 2xl:w-4" aria-hidden="true" />
-            </div>
+              <RefreshCw className={`h-3 w-3 ${healthLoading ? 'animate-spin text-[#2563eb]' : ''}`} aria-hidden="true" />
+            </button>
           </div>
         </div>
       </header>
