@@ -614,7 +614,7 @@ function App() {
   );
 
   return (
-    <div className="min-h-screen bg-[#0b0f19] text-[#f3f4f6] flex flex-col justify-between selection:bg-[#2563eb] selection:text-white">
+    <div className="min-h-screen overflow-x-hidden bg-[#0b0f19] text-[#f3f4f6] flex flex-col justify-between selection:bg-[#2563eb] selection:text-white">
       
       {/* Navigation */}
       <header className="border-b border-[#1e293b] bg-[#0b0f19]/95 backdrop-blur-md sticky top-0 z-50 px-3 sm:px-5 py-2.5">
@@ -640,7 +640,7 @@ function App() {
           {/* Privacy Toolkit View Switcher */}
           <nav
             aria-label="Primary"
-            className="w-full xl:w-auto flex flex-wrap xl:flex-nowrap items-center justify-center gap-1 xl:gap-0.5 2xl:gap-1 bg-[#131c2e] border border-[#1e293b] p-1 rounded-xl order-3 xl:order-2"
+            className="w-full xl:w-auto flex items-center gap-1.5 xl:gap-1 2xl:gap-1.5 overflow-x-auto whitespace-nowrap no-scrollbar px-2 py-1.5 xl:overflow-visible xl:flex-nowrap xl:px-1 xl:py-1 rounded-2xl border border-slate-800 bg-[#0f172a]/90 order-3 xl:order-2"
           >
             {[
               { id: 'share', label: 'PIN Share', icon: Shield },
@@ -656,10 +656,10 @@ function App() {
                 type="button"
                 aria-current={activeView === id ? 'page' : undefined}
                 onClick={() => setActiveView(id)}
-                className={`flex items-center space-x-1 2xl:space-x-1.5 px-2 2xl:px-2.5 py-1.5 rounded-lg text-[11px] 2xl:text-xs font-semibold whitespace-nowrap shrink-0 transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b82f6] ${
+                className={`flex items-center space-x-1 2xl:space-x-1.5 px-2.5 xl:px-2 2xl:px-2.5 py-1.5 rounded-lg text-[11px] 2xl:text-xs font-semibold whitespace-nowrap shrink-0 transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b82f6] ${
                   activeView === id
-                    ? 'bg-[#2563eb] text-white'
-                    : 'text-[#94a3b8] hover:text-white hover:bg-[#162238]'
+                    ? 'bg-[#2563eb] text-white border border-transparent'
+                    : 'bg-[#131c2e]/80 text-slate-300 border border-slate-700/60 hover:text-white hover:bg-[#162238]'
                 }`}
               >
                 <Icon className="h-3 w-3 2xl:h-3.5 2xl:w-3.5 shrink-0" aria-hidden="true" />
