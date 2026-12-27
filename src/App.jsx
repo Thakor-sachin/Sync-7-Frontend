@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   Shield, 
   Upload, 
@@ -22,7 +22,10 @@ import {
   Unlock,
   ShieldAlert,
   Binary,
-  Fingerprint
+  Fingerprint,
+  User,
+  Settings,
+  KeyRound
 } from 'lucide-react';
 import MetadataTool from './components/MetadataTool';
 import TextEncryptor from './components/TextEncryptor';
@@ -36,6 +39,20 @@ import {
   retrieveShare, 
   getDownloadUrl 
 } from './services/api';
+
+export const ELECTRIC_BLUE_ACTIVE_CLASSES =
+  'bg-[#2563eb] hover:bg-[#3b82f6] text-[#ffffff] shadow-sm shadow-[#2563eb]/20 rounded-xl transition-all duration-200';
+
+export const PURPLE_CTA_CLASSES =
+  'bg-[#7c3aed] hover:bg-[#6d28d9] disabled:bg-[#7c3aed]/40 text-white disabled:text-white/60 disabled:cursor-not-allowed';
+
+export const BLUE_CTA_CLASSES =
+  'bg-[#2563eb] hover:bg-[#1d4ed8] disabled:bg-[#2563eb]/40 text-white disabled:text-white/60 disabled:cursor-not-allowed';
+
+export const getPinActionButtonClasses = (isActive, inactiveClasses = PURPLE_CTA_CLASSES) =>
+  `w-full font-semibold py-3 px-4 rounded-xl text-sm transition-all duration-200 flex items-center justify-center space-x-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b82f6] ${
+    isActive ? `${ELECTRIC_BLUE_ACTIVE_CLASSES} disabled:cursor-wait` : inactiveClasses
+  }`;
 
 function App() {
   // System Health state
@@ -58,17 +75,27 @@ function App() {
   const [selectedFile, setSelectedFile] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [shareError, setShareError] = useState(null);
+  const [activeShareAction, setActiveShareAction] = useState(null); // null | 'generate'
   
   // Successful share output
   const [createdShare, setCreatedShare] = useState(null); // { pin, share_type, expires_at, file_name }
   const [copiedPin, setCopiedPin] = useState(false);
 
   // Retrieving states
-  const [pinInput, setPinInput] = useState('');
+  const [pinDigits, setPinDigits] = useState(['', '', '', '']);
+  const pinInputRefs = useRef([]);
+  const pinInput = pinDigits.join('');
+  const isPinComplete = pinDigits.every((digit) => /^\d$/.test(digit));
   const [isRetrieving, setIsRetrieving] = useState(false);
   const [retrieveError, setRetrieveError] = useState(null);
+  const [activeRetrieveAction, setActiveRetrieveAction] = useState(null); // null | 'retrieve'
   const [retrievedShare, setRetrievedShare] = useState(null); // { pin, share_type, content, file_name, file_size, expires_at }
   const [copiedContent, setCopiedContent] = useState(false);
+
+  const isGenerateActive =
+    isSubmitting || Boolean(createdShare) || activeShareAction === 'generate';
+  const isRetrieveActive =
+    isRetrieving || Boolean(retrievedShare) || activeRetrieveAction === 'retrieve';
 
   // Fetch health check on mount
   const getSystemStatus = async () => {
@@ -162,6 +189,7 @@ function App() {
   const handleTextShareSubmit = async (e) => {
     e.preventDefault();
     if (!textContent.trim()) return;
+    setActiveShareAction('generate');
     if (!validateAdvancedSecurity()) return;
 
     setIsSubmitting(true);
@@ -191,6 +219,7 @@ function App() {
   const handleFileShareSubmit = async (e) => {
     e.preventDefault();
     if (!selectedFile) return;
+    setActiveShareAction('generate');
     if (!validateAdvancedSecurity()) return;
 
     setIsSubmitting(true);
@@ -206,18 +235,101 @@ function App() {
     }
   };
 
+  const handlePinDigitChange = (index, e) => {
+    const cleaned = e.target.value.replace(/\D/g, '');
+    if (!cleaned) {
+      setPinDigits((prev) => {
+        const next = [...prev];
+        next[index] = '';
+        return next;
+      });
+      return;
+    }
+
+    if (cleaned.length > 1) {
+      const startIndex = cleaned.length >= 4 ? 0 : index;
+      const chars = cleaned.slice(0, 4 - startIndex).split('');
+      setPinDigits((prev) => {
+        const next = [...prev];
+        chars.forEach((char, offset) => {
+          next[startIndex + offset] = char;
+        });
+        return next;
+      });
+      const nextFocus = Math.min(startIndex + chars.length, 3);
+      pinInputRefs.current[nextFocus]?.focus();
+      return;
+    }
+
+    setPinDigits((prev) => {
+      const next = [...prev];
+      next[index] = cleaned;
+      return next;
+    });
+    if (index < 3) {
+      pinInputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handlePinDigitKeyDown = (index, e) => {
+    if (e.key === 'Backspace') {
+      if (pinDigits[index]) {
+        e.preventDefault();
+        setPinDigits((prev) => {
+          const next = [...prev];
+          next[index] = '';
+          return next;
+        });
+      } else if (index > 0) {
+        e.preventDefault();
+        setPinDigits((prev) => {
+          const next = [...prev];
+          next[index - 1] = '';
+          return next;
+        });
+        pinInputRefs.current[index - 1]?.focus();
+      }
+      return;
+    }
+    if (e.key === 'ArrowLeft' && index > 0) {
+      e.preventDefault();
+      pinInputRefs.current[index - 1]?.focus();
+    } else if (e.key === 'ArrowRight' && index < 3) {
+      e.preventDefault();
+      pinInputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handlePinPaste = (index, e) => {
+    const pasted = e.clipboardData?.getData('text')?.replace(/\D/g, '') || '';
+    if (!pasted) return;
+    e.preventDefault();
+    const startIndex = pasted.length >= 4 ? 0 : index;
+    const chars = pasted.slice(0, 4 - startIndex).split('');
+    setPinDigits((prev) => {
+      const next = [...prev];
+      chars.forEach((char, offset) => {
+        next[startIndex + offset] = char;
+      });
+      return next;
+    });
+    const nextFocus = Math.min(startIndex + chars.length, 3);
+    pinInputRefs.current[nextFocus]?.focus();
+  };
+
   // Handle Share Retrieval
   const handleRetrieveSubmit = async (e) => {
     e.preventDefault();
-    if (pinInput.length !== 4) return;
+    if (!isPinComplete) return;
 
+    setActiveRetrieveAction('retrieve');
     setIsRetrieving(true);
     setRetrieveError(null);
     setRetrievedShare(null);
     try {
       const data = await retrieveShare(pinInput);
       setRetrievedShare(data);
-      setPinInput(''); // Clear input
+      setPinDigits(['', '', '', '']); // Clear input
     } catch (error) {
       const status = error.response?.status;
       if (status === 404) {
@@ -302,6 +414,7 @@ function App() {
   const handleResetShare = () => {
     setCreatedShare(null);
     setShareError(null);
+    setActiveShareAction(null);
     setRetrievalType('unlimited');
     setMaxRetrievals('1');
     setExpirationTime('24 Hours');
@@ -315,6 +428,7 @@ function App() {
   const handleResetRetrieve = () => {
     setRetrievedShare(null);
     setRetrieveError(null);
+    setActiveRetrieveAction(null);
   };
 
   // Privacy Toolkit callbacks back into main share/retrieve flow
@@ -322,6 +436,7 @@ function App() {
     if (!cleanedFile) return;
     setCreatedShare(null);
     setShareError(null);
+    setActiveShareAction(null);
     setActiveTab('file');
     setSelectedFile(cleanedFile);
     setActiveView('share');
@@ -330,6 +445,7 @@ function App() {
   const handleSendTextToShare = (payloadText) => {
     setCreatedShare(null);
     setShareError(null);
+    setActiveShareAction(null);
     setActiveTab('text');
     setTextContent(payloadText);
     setActiveView('share');
@@ -352,30 +468,33 @@ function App() {
   };
 
   const renderAdvancedSecurity = () => (
-    <div className="border-t border-gray-800/80 pt-3">
+    <div className="border-t border-[#1e293b] pt-3">
       <button
         type="button"
+        aria-expanded={isAdvancedOpen}
+        aria-controls="advanced-security-panel"
         onClick={() => setIsAdvancedOpen(!isAdvancedOpen)}
-        className="w-full flex items-center justify-between text-xs font-semibold text-gray-400 hover:text-white transition-colors duration-200 py-1"
+        className="w-full flex items-center justify-between text-xs font-semibold text-[#94a3b8] hover:text-white transition-colors duration-200 py-1 rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b82f6]"
       >
         <span>Advanced Security</span>
-        <span className="text-xs">{isAdvancedOpen ? '▲' : '▼'}</span>
+        <span className="text-xs" aria-hidden="true">{isAdvancedOpen ? '▲' : '▼'}</span>
       </button>
 
       <div 
+        id="advanced-security-panel"
         className={`grid transition-all duration-300 ease-in-out ${
           isAdvancedOpen ? 'grid-rows-[1fr] opacity-100 mt-3' : 'grid-rows-[0fr] opacity-0'
         }`}
       >
-        <div className="overflow-hidden space-y-4">
+        <div className="overflow-hidden space-y-3">
           
           {/* Maximum Retrievals */}
-          <div className="space-y-2 bg-gray-900/40 border border-gray-800/80 p-3.5 rounded-xl">
-            <label className="text-xs font-semibold text-gray-300 block">
+          <fieldset className="space-y-2 bg-[#0b0f19] border border-[#1e293b] p-3.5 rounded-xl">
+            <legend className="text-xs font-semibold text-slate-200 px-1">
               Maximum Retrievals
-            </label>
+            </legend>
             
-            <div className="flex items-center space-x-6 text-xs text-gray-300 pt-1">
+            <div className="flex items-center space-x-6 text-xs text-slate-300 pt-0.5">
               <label className="flex items-center space-x-2 cursor-pointer select-none">
                 <input 
                   type="radio" 
@@ -383,7 +502,7 @@ function App() {
                   value="unlimited"
                   checked={retrievalType === 'unlimited'}
                   onChange={() => handleRetrievalTypeChange('unlimited')}
-                  className="w-4 h-4 text-blue-600 bg-gray-900 border-gray-700 focus:ring-blue-500"
+                  className="w-4 h-4 accent-[#2563eb] bg-[#0b0f19] border-[#1e293b] focus:ring-[#2563eb]"
                 />
                 <span>Unlimited</span>
               </label>
@@ -395,7 +514,7 @@ function App() {
                   value="limited"
                   checked={retrievalType === 'limited'}
                   onChange={() => handleRetrievalTypeChange('limited')}
-                  className="w-4 h-4 text-blue-600 bg-gray-900 border-gray-700 focus:ring-blue-500"
+                  className="w-4 h-4 accent-[#2563eb] bg-[#0b0f19] border-[#1e293b] focus:ring-[#2563eb]"
                 />
                 <span>Limited</span>
               </label>
@@ -409,6 +528,7 @@ function App() {
                   min="1"
                   step="1"
                   inputMode="numeric"
+                  aria-label="Maximum retrieval count"
                   value={maxRetrievals}
                   onChange={handleMaxRetrievalsChange}
                   onKeyDown={(e) => {
@@ -417,71 +537,75 @@ function App() {
                     }
                   }}
                   placeholder="Enter maximum retrievals"
-                  className={`w-full bg-[#0b0f19] border ${
-                    retrievalValidationError ? 'border-red-500' : 'border-gray-800'
-                  } rounded-lg px-3 py-2 text-xs text-white placeholder-gray-500 focus:border-blue-500 outline-none transition`}
+                  className={`w-full bg-[#131c2e] border ${
+                    retrievalValidationError ? 'border-red-500' : 'border-[#1e293b]'
+                  } rounded-lg px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-[#2563eb] outline-none transition`}
                 />
                 {retrievalValidationError && (
-                  <p className="text-red-400 text-[11px] font-medium pt-1">
+                  <p role="alert" className="text-red-400 text-[11px] font-medium pt-1">
                     {retrievalValidationError}
                   </p>
                 )}
               </div>
             )}
-          </div>
+          </fieldset>
 
           {/* Expiration Time */}
-          <div className="space-y-1.5 bg-gray-900/40 border border-gray-800/80 p-3.5 rounded-xl">
-            <label className="text-xs font-semibold text-gray-300 block">
+          <div className="space-y-1.5 bg-[#0b0f19] border border-[#1e293b] p-3.5 rounded-xl">
+            <label htmlFor={`expiration-select-${activeTab}`} className="text-xs font-semibold text-slate-200 block">
               Expiration Time
             </label>
-            <select
-              value={expirationTime}
-              onChange={(e) => setExpirationTime(e.target.value)}
-              className="w-full bg-[#0b0f19] border border-gray-800 rounded-lg px-3 py-2 text-xs text-white focus:border-blue-500 outline-none transition cursor-pointer"
-            >
-              {[
-                '10 Minutes',
-                '30 Minutes',
-                '1 Hour',
-                '6 Hours',
-                '12 Hours',
-                '24 Hours',
-                '3 Days',
-                '7 Days',
-              ].map((option) => (
-                <option key={option} value={option} className="bg-[#0b0f19] text-white">
-                  {option}
-                </option>
-              ))}
-            </select>
+            <div className="relative">
+              <Clock className="h-3.5 w-3.5 text-[#94a3b8] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+              <select
+                id={`expiration-select-${activeTab}`}
+                value={expirationTime}
+                onChange={(e) => setExpirationTime(e.target.value)}
+                className="w-full bg-[#131c2e] border border-[#1e293b] rounded-lg pl-8 pr-3 py-2 text-xs text-white focus:border-[#2563eb] outline-none transition cursor-pointer"
+              >
+                {[
+                  '10 Minutes',
+                  '30 Minutes',
+                  '1 Hour',
+                  '6 Hours',
+                  '12 Hours',
+                  '24 Hours',
+                  '3 Days',
+                  '7 Days',
+                ].map((option) => (
+                  <option key={option} value={option} className="bg-[#131c2e] text-white">
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           {/* Delete After Final Retrieval */}
-          <div className="bg-gray-900/40 border border-gray-800/80 p-3.5 rounded-xl">
-            <label className="flex items-center space-x-2.5 cursor-pointer select-none text-xs text-gray-300 font-medium">
+          <div className="bg-[#0b0f19] border border-[#1e293b] p-3.5 rounded-xl">
+            <label className="flex items-center space-x-2.5 cursor-pointer select-none text-xs text-slate-300 font-medium">
               <input 
                 type="checkbox"
                 checked={deleteAfterFinal}
                 onChange={(e) => setDeleteAfterFinal(e.target.checked)}
-                className="w-4 h-4 rounded text-blue-600 bg-gray-900 border-gray-700 focus:ring-blue-500"
+                className="w-4 h-4 rounded accent-[#2563eb] bg-[#0b0f19] border-[#1e293b] focus:ring-[#2563eb]"
               />
               <span>Delete After Final Retrieval</span>
             </label>
           </div>
 
           {/* Preserve Original Image Quality */}
-          <div className="bg-gray-900/40 border border-gray-800/80 p-3.5 rounded-xl space-y-1">
-            <label className="flex items-center space-x-2.5 cursor-pointer select-none text-xs text-gray-300 font-medium">
+          <div className="bg-[#0b0f19] border border-[#1e293b] p-3.5 rounded-xl space-y-1">
+            <label className="flex items-center space-x-2.5 cursor-pointer select-none text-xs text-slate-300 font-medium">
               <input 
                 type="checkbox"
                 checked={preserveQuality}
                 onChange={(e) => setPreserveQuality(e.target.checked)}
-                className="w-4 h-4 rounded text-blue-600 bg-gray-900 border-gray-700 focus:ring-blue-500"
+                className="w-4 h-4 rounded accent-[#2563eb] bg-[#0b0f19] border-[#1e293b] focus:ring-[#2563eb]"
               />
               <span>Preserve Original Image Quality</span>
             </label>
-            <p className="text-[11px] text-gray-500 pl-6 leading-normal">
+            <p className="text-[11px] text-[#94a3b8] pl-6 leading-normal">
               Images will be stored and delivered without compression or quality loss.
             </p>
           </div>
@@ -492,73 +616,107 @@ function App() {
   );
 
   return (
-    <div className="min-h-screen bg-[#0b0f19] text-gray-200 flex flex-col justify-between selection:bg-blue-600 selection:text-white">
+    <div className="min-h-screen bg-[#0b0f19] text-[#f3f4f6] flex flex-col justify-between selection:bg-[#2563eb] selection:text-white">
       
       {/* Navigation */}
-      <header className="border-b border-gray-800 bg-[#0e1726]/80 backdrop-blur-md sticky top-0 z-50 px-4 sm:px-6 py-3.5">
-        <div className="max-w-7xl mx-auto flex flex-wrap xl:flex-nowrap items-center justify-between xl:justify-start gap-x-4 gap-y-3">
+      <header className="border-b border-[#1e293b] bg-[#0b0f19]/95 backdrop-blur-md sticky top-0 z-50 px-3 sm:px-5 py-2.5">
+        <div className="max-w-[1440px] mx-auto flex flex-wrap xl:flex-nowrap items-center justify-between gap-x-2 2xl:gap-x-4 gap-y-2.5">
           <button
             type="button"
             onClick={() => setActiveView('share')}
-            className="flex items-center space-x-2.5 text-left order-1 shrink-0 whitespace-nowrap"
+            className="flex items-center space-x-2 text-left order-1 shrink-0 whitespace-nowrap rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b82f6]"
           >
-            <div className="bg-gradient-to-tr from-blue-600 to-indigo-600 p-2 rounded-xl shadow-lg shadow-blue-500/20">
-              <Shield className="h-5 w-5 sm:h-6 sm:w-6 text-white" />
+            <div className="bg-[#162238] border border-[#1e293b] p-1.5 2xl:p-2 rounded-xl">
+              <Shield className="h-4 w-4 2xl:h-5 2xl:w-5 text-[#2563eb]" aria-hidden="true" />
             </div>
-            <span className="font-outfit font-extrabold text-xl sm:text-2xl tracking-tight bg-gradient-to-r from-white via-gray-100 to-gray-400 bg-clip-text text-transparent">
-              Sync 7
-            </span>
+            <div className="flex items-baseline space-x-1.5">
+              <span className="font-outfit font-bold text-base sm:text-lg 2xl:text-xl tracking-tight text-white">
+                Sync 7
+              </span>
+              <span className="text-[10px] 2xl:text-[11px] font-medium text-[#94a3b8]">
+                v1.2.0
+              </span>
+            </div>
           </button>
 
           {/* Privacy Toolkit View Switcher */}
-          <nav className="w-full xl:w-auto xl:min-w-0 flex items-center gap-0.5 2xl:gap-1 bg-gray-900/70 border border-gray-800 p-1 rounded-2xl order-3 xl:order-2 overflow-x-auto md:flex-wrap md:justify-center xl:flex-nowrap xl:justify-start">
+          <nav
+            aria-label="Primary"
+            className="w-full xl:w-auto flex flex-wrap xl:flex-nowrap items-center justify-center gap-1 xl:gap-0.5 2xl:gap-1 bg-[#131c2e] border border-[#1e293b] p-1 rounded-xl order-3 xl:order-2"
+          >
             {[
               { id: 'share', label: 'PIN Share', icon: Shield },
-              { id: 'metadata-viewer', label: 'Show meta data', icon: FileSearch },
-              { id: 'metadata-remover', label: 'Remove meta data', icon: Sparkles },
+              { id: 'metadata-viewer', label: 'Show metadata', icon: FileSearch },
+              { id: 'metadata-remover', label: 'Remove metadata', icon: Sparkles },
               { id: 'encryptor', label: 'Text Encrypt/Decrypt', icon: Lock },
               { id: 'ioc-defanger', label: 'IOC Defanger', icon: ShieldAlert },
               { id: 'payload-decoder', label: 'Payload Decoder', icon: Binary },
-              { id: 'hash-verifier', label: 'Hash Verifier', icon: Fingerprint },
+              { id: 'hash-verifier', label: 'Hash Verification', icon: Fingerprint },
             ].map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 type="button"
+                aria-current={activeView === id ? 'page' : undefined}
                 onClick={() => setActiveView(id)}
-                className={`flex items-center space-x-1 2xl:space-x-1.5 px-2 2xl:px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
+                className={`flex items-center space-x-1 2xl:space-x-1.5 px-2 2xl:px-2.5 py-1.5 rounded-lg text-[11px] 2xl:text-xs font-semibold whitespace-nowrap shrink-0 transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b82f6] ${
                   activeView === id
-                    ? 'bg-blue-600 text-white shadow'
-                    : 'text-gray-400 hover:text-white hover:bg-gray-800/60'
+                    ? 'bg-[#2563eb] text-white'
+                    : 'text-[#94a3b8] hover:text-white hover:bg-[#162238]'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <Icon className="h-3 w-3 2xl:h-3.5 2xl:w-3.5 shrink-0" aria-hidden="true" />
                 <span>{label}</span>
               </button>
             ))}
           </nav>
 
-          {/* Health pill */}
-          <div className="flex items-center space-x-2 bg-gray-900/60 border border-gray-800 px-3 py-1.5 rounded-full text-xs order-2 xl:order-3 xl:ml-auto shrink-0 whitespace-nowrap">
-            <span className={`w-2 h-2 rounded-full ${health.status === 'healthy' ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'}`}></span>
-            <span className="text-gray-400 hidden sm:inline">System Status:</span>
-            <span className={`font-semibold ${health.services?.database === 'healthy' ? 'text-emerald-400' : 'text-amber-400'}`}>
-              {health.services?.database === 'healthy' ? 'Healthy' : 'Degraded'}
-            </span>
-            <button
-              onClick={getSystemStatus}
-              disabled={healthLoading}
-              className="hover:text-white text-gray-500 transition-colors duration-200 ml-1 p-0.5 rounded-md hover:bg-gray-800"
-              title="Refresh Status"
+          {/* Health pill, settings & user icons */}
+          <div className="flex items-center space-x-1.5 2xl:space-x-2 order-2 xl:order-3 shrink-0 whitespace-nowrap">
+            <div className="flex items-center space-x-1.5 2xl:space-x-2 bg-[#131c2e] border border-[#1e293b] px-2.5 2xl:px-3 py-1.5 rounded-full text-[11px] 2xl:text-xs">
+              <span
+                className={`w-2 h-2 rounded-full ${health.status === 'healthy' ? 'bg-[#22c55e]' : 'bg-amber-500 animate-pulse'}`}
+                aria-hidden="true"
+              ></span>
+              <span className="text-[#94a3b8] hidden sm:inline">System Status:</span>
+              <span className={`font-semibold ${health.services?.database === 'healthy' ? 'text-[#22c55e]' : 'text-amber-400'}`}>
+                {health.services?.database === 'healthy' ? 'Healthy' : 'Degraded'}
+              </span>
+              <button
+                type="button"
+                onClick={getSystemStatus}
+                disabled={healthLoading}
+                aria-label="Refresh system status"
+                title="Refresh Status"
+                className="hover:text-white text-[#94a3b8] transition-colors duration-200 ml-0.5 p-0.5 rounded-md hover:bg-[#162238] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b82f6]"
+              >
+                <RefreshCw className={`h-3 w-3 ${healthLoading ? 'animate-spin text-[#2563eb]' : ''}`} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div
+              className="w-7 h-7 2xl:w-8 2xl:h-8 rounded-lg bg-[#131c2e] border border-[#1e293b] flex items-center justify-center text-[#94a3b8]"
+              title="Security Preferences"
+              aria-label="Security preferences"
+              role="img"
             >
-              <RefreshCw className={`h-3 w-3 ${healthLoading ? 'animate-spin text-blue-400' : ''}`} />
-            </button>
+              <Settings className="h-3.5 w-3.5 2xl:h-4 2xl:w-4" aria-hidden="true" />
+            </div>
+
+            <div
+              className="w-7 h-7 2xl:w-8 2xl:h-8 rounded-lg bg-[#131c2e] border border-[#1e293b] flex items-center justify-center text-[#94a3b8]"
+              title="Anonymous Session (No account required)"
+              aria-label="Anonymous session"
+              role="img"
+            >
+              <User className="h-3.5 w-3.5 2xl:h-4 2xl:w-4" aria-hidden="true" />
+            </div>
           </div>
         </div>
       </header>
 
       {/* Main Content */}
       {activeView !== 'share' ? (
-        <main className="max-w-7xl mx-auto px-6 py-10 flex-1 w-full">
+        <main className="max-w-7xl mx-auto px-4 sm:px-6 py-10 flex-1 w-full">
           {activeView === 'encryptor' ? (
             <TextEncryptor
               initialPayload={encryptorPrefill}
@@ -579,379 +737,435 @@ function App() {
           )}
         </main>
       ) : (
-      <main className="max-w-7xl mx-auto px-6 py-12 flex-1 w-full grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-10 sm:py-12 flex-1 w-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-6 items-start">
         
-        {/* Left Side: Welcome and status */}
-        <section className="lg:col-span-5 space-y-8">
+        {/* Left Column: Welcome and system status */}
+        <section className="md:col-span-2 lg:col-span-4 flex flex-col justify-start gap-8">
           <div className="space-y-4">
-            <div className="inline-flex items-center space-x-2 bg-blue-500/10 border border-blue-500/20 text-blue-400 px-3 py-1 rounded-full text-xs font-semibold">
-              <Layers className="h-3 w-3" />
+            <div className="inline-flex items-center space-x-2 bg-[#22c55e]/10 border border-[#22c55e]/25 text-[#22c55e] px-3 py-1 rounded-full text-xs font-semibold">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#22c55e]" aria-hidden="true"></span>
               <span>Sync 7 Services Active</span>
             </div>
-            <h1 className="text-4xl sm:text-5xl font-outfit font-black tracking-tight text-white leading-tight">
-              Secure, Temporary <br />
-              <span className="bg-gradient-to-r from-blue-400 via-indigo-400 to-purple-400 bg-clip-text text-transparent">
-                PIN-Based Sharing
-              </span>
+            <h1 className="text-3xl sm:text-4xl xl:text-[2.65rem] font-outfit font-extrabold tracking-tight text-white leading-[1.15]">
+              Secure, Temporary PIN-Based Sharing
             </h1>
-            <p className="text-gray-400 text-base leading-relaxed font-outfit">
-              Upload files or paste text snippets, generate a temporary 4-digit PIN, and share it. Anyone with the PIN can retrieve your shared payload instantly. No account, no links, and fully secure.
+            <p className="text-[#94a3b8] text-sm sm:text-base leading-relaxed">
+              Upload files or paste text snippets, generate a temporary 4-digit PIN, and share it instantly. Anyone with the PIN can retrieve your payload. No accounts, no persistent links, completely encrypted.
             </p>
           </div>
 
           {/* Infrastructure status indicators */}
-          <div className="bg-[#161e31] border border-gray-800 rounded-2xl p-5 space-y-4">
-            <h2 className="text-sm font-semibold tracking-wider uppercase text-gray-400 flex items-center space-x-2">
-              <Server className="h-4 w-4 text-blue-400" />
+          <div className="bg-[#131c2e] border border-[#1e293b] rounded-2xl p-5 space-y-4">
+            <h2 className="text-xs font-semibold tracking-wider uppercase text-[#94a3b8] flex items-center space-x-2">
+              <Server className="h-4 w-4 text-[#2563eb]" aria-hidden="true" />
               <span>System Status</span>
             </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="bg-[#0b0f19] border border-gray-800 rounded-xl p-4 flex items-center justify-between">
-                <div className="flex items-center space-x-3">
-                  <Database className="h-5 w-5 text-indigo-400" />
-                  <div>
-                    <p className="text-xs text-gray-400 font-medium">Database</p>
-                    <p className="text-sm font-bold text-white">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="bg-[#162238] border border-[#1e293b] rounded-xl p-3.5 flex items-center justify-between gap-2">
+                <div className="flex items-center space-x-2.5 min-w-0">
+                  <Database className="h-4 w-4 text-[#94a3b8] shrink-0" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p className="text-[11px] text-[#94a3b8] font-medium">Database</p>
+                    <p className="text-xs font-semibold text-white truncate">
                       {health.services?.database === 'healthy' ? 'Connected' : 'Unavailable'}
                     </p>
                   </div>
                 </div>
                 {health.services?.database === 'healthy' ? (
-                  <CheckCircle className="h-5 w-5 text-emerald-500" />
+                  <CheckCircle className="h-4 w-4 text-[#22c55e] shrink-0" aria-label="Connected" />
                 ) : (
-                  <XCircle className="h-5 w-5 text-red-500" />
+                  <XCircle className="h-4 w-4 text-red-500 shrink-0" aria-label="Unavailable" />
                 )}
               </div>
 
-              <div className="bg-[#0b0f19] border border-gray-800 rounded-xl p-4 flex items-center justify-between">
-                <div className="flex items-center space-x-3">
-                  <Layers className="h-5 w-5 text-sky-400" />
-                  <div>
-                    <p className="text-xs text-gray-400 font-medium">Temporary Storage</p>
-                    <p className="text-sm font-bold text-white">
-                      Local disk
-                    </p>
+              <div className="bg-[#162238] border border-[#1e293b] rounded-xl p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center space-x-2.5 min-w-0">
+                    <Layers className="h-4 w-4 text-[#94a3b8] shrink-0" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <p className="text-[11px] text-[#94a3b8] font-medium">Temporary Storage</p>
+                      <p className="text-xs font-semibold text-white truncate">
+                        Local Disk
+                      </p>
+                    </div>
                   </div>
+                  <CheckCircle className="h-4 w-4 text-[#22c55e] shrink-0" aria-label="Ready" />
                 </div>
-                <CheckCircle className="h-5 w-5 text-emerald-500" />
+                <div className="w-full h-1.5 bg-[#0b0f19] rounded-full overflow-hidden border border-[#1e293b]" aria-hidden="true">
+                  <div className="h-full w-2/3 bg-[#22c55e] rounded-full"></div>
+                </div>
               </div>
             </div>
+            <p className="text-[11px] text-[#94a3b8] border-t border-[#1e293b] pt-3">
+              All uploads automatically expire based on retention policies.
+            </p>
           </div>
         </section>
 
-        {/* Right Side: Operations Panel */}
-        <section className="lg:col-span-7 grid grid-cols-1 md:grid-cols-2 gap-6 w-full">
-          
-          {/* SHARE MODULE */}
-          <div className="bg-[#161e31] border border-gray-800 rounded-3xl p-6 flex flex-col justify-between shadow-2xl relative overflow-hidden group min-h-[420px]">
-            <div className="absolute top-0 right-0 w-24 h-24 bg-blue-600/5 rounded-full blur-2xl group-hover:bg-blue-600/10 transition-all duration-300"></div>
-            
-            {createdShare ? (
-              // Success Screen
-              <div className="flex flex-col justify-between h-full space-y-6">
-                <div className="space-y-4 text-center">
-                  <div className="inline-flex p-3 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-full mb-2">
-                    <CheckCircle className="h-8 w-8" />
-                  </div>
-                  <h3 className="text-lg font-bold text-white font-outfit">Share Created Successfully!</h3>
-                  <p className="text-xs text-gray-400">
-                    Use the 4-digit PIN below to retrieve your shared {createdShare.share_type}.
-                  </p>
-                  
-                  {/* PIN Display */}
-                  <div className="bg-[#0b0f19] border border-gray-800 rounded-2xl py-6 px-4 max-w-[200px] mx-auto relative group/pin flex flex-col items-center justify-center">
-                    <span className="text-4xl font-black font-outfit tracking-widest text-white">
-                      {createdShare.pin}
-                    </span>
+        {/* Center Column: SEND PAYLOAD MODULE */}
+        <section className="lg:col-span-4 bg-[#131c2e] border border-[#1e293b] rounded-2xl p-6 flex flex-col justify-between min-h-[440px]">
+          {createdShare ? (
+            // Success Screen
+            <div className="flex flex-col justify-between h-full space-y-6">
+              <div className="space-y-4 text-center">
+                <div className="inline-flex p-3 bg-[#22c55e]/10 border border-[#22c55e]/25 text-[#22c55e] rounded-full mb-1">
+                  <CheckCircle className="h-8 w-8" aria-hidden="true" />
+                </div>
+                <h2 className="text-lg font-bold text-white font-outfit">Share Created Successfully!</h2>
+                <p className="text-xs text-[#94a3b8]">
+                  Use the 4-digit PIN below to retrieve your shared {createdShare.share_type}.
+                </p>
+                
+                {/* PIN Display */}
+                <div className="bg-[#0b0f19] border border-[#1e293b] rounded-2xl py-6 px-4 max-w-[210px] mx-auto relative flex flex-col items-center justify-center">
+                  <span className="text-4xl font-black font-outfit tracking-widest text-white">
+                    {createdShare.pin}
+                  </span>
+                  <button 
+                    type="button"
+                    onClick={copyPinToClipboard}
+                    aria-label="Copy generated PIN"
+                    className="absolute right-3 bottom-3 p-1.5 rounded-lg bg-[#162238] border border-[#1e293b] text-[#94a3b8] hover:text-white hover:bg-[#1e293b] transition-colors"
+                    title="Copy PIN"
+                  >
+                    {copiedPin ? <Check className="h-3.5 w-3.5 text-[#22c55e]" /> : <Copy className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <div className="flex items-center justify-center space-x-2 text-[11px] text-[#94a3b8] bg-[#0b0f19] border border-[#1e293b] p-2.5 rounded-xl">
+                  <Clock className="h-3.5 w-3.5 text-[#2563eb]" aria-hidden="true" />
+                  <span>
+                    Expires in {(createdShare.expiration_option || expirationTime).toLowerCase()}
+                    {(() => {
+                      const formatted = formatExpirationTime(createdShare.expires_at);
+                      return formatted ? ` (${formatted})` : '';
+                    })()}
+                  </span>
+                </div>
+                <button 
+                  type="button"
+                  onClick={handleResetShare}
+                  className={`w-full font-semibold py-3 px-4 text-sm flex items-center justify-center space-x-2 ${ELECTRIC_BLUE_ACTIVE_CLASSES}`}
+                >
+                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                  <span>Share Another File/Text</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            // Sharing Form (Tabs)
+            <div className="flex flex-col justify-between h-full">
+              <div>
+                <div className="flex items-center justify-between gap-3 mb-5">
+                  <h2 className="text-sm font-semibold text-white">Send Payload</h2>
+                  <div className="inline-flex space-x-1 bg-[#0b0f19] p-1 rounded-xl border border-[#1e293b]">
                     <button 
-                      onClick={copyPinToClipboard}
-                      className="absolute right-3 bottom-3 p-1.5 rounded-lg bg-gray-800 text-gray-400 hover:text-white hover:bg-gray-700 transition"
-                      title="Copy PIN"
+                      type="button"
+                      onClick={() => { setActiveTab('text'); setShareError(null); setActiveShareAction(null); }}
+                      className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b82f6] ${
+                        activeTab === 'text' ? 'bg-[#2563eb] text-white' : 'text-[#94a3b8] hover:text-white'
+                      }`}
                     >
-                      {copiedPin ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                      <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Text</span>
+                    </button>
+                    <button 
+                      type="button"
+                      onClick={() => { setActiveTab('file'); setShareError(null); setActiveShareAction(null); }}
+                      className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3b82f6] ${
+                        activeTab === 'file' ? 'bg-[#2563eb] text-white' : 'text-[#94a3b8] hover:text-white'
+                      }`}
+                    >
+                      <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>File</span>
                     </button>
                   </div>
                 </div>
 
-                <div className="space-y-4">
-                  <div className="flex items-center justify-center space-x-2 text-[11px] text-gray-500 bg-gray-900/40 p-2.5 rounded-xl">
-                    <Clock className="h-3.5 w-3.5 text-blue-400" />
-                    <span>
-                      Expires in {(createdShare.expiration_option || expirationTime).toLowerCase()}
-                      {(() => {
-                        const formatted = formatExpirationTime(createdShare.expires_at);
-                        return formatted ? ` (${formatted})` : '';
-                      })()}
-                    </span>
+                {shareError && (
+                  <div role="alert" className="bg-red-500/10 border border-red-500/25 text-red-300 text-xs p-3 rounded-xl mb-4 flex items-start space-x-2">
+                    <XCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>{shareError}</span>
                   </div>
-                  <button 
-                    onClick={handleResetShare}
-                    className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-4 rounded-xl text-sm transition-colors flex items-center justify-center space-x-2"
-                  >
-                    <ArrowLeft className="h-4 w-4" />
-                    <span>Share Another File/Text</span>
-                  </button>
-                </div>
-              </div>
-            ) : (
-              // Sharing Form (Tabs)
-              <div className="flex flex-col justify-between h-full">
-                <div>
-                  <div className="flex items-center justify-between mb-6">
-                    <div className="flex space-x-2 bg-gray-900/60 p-1 rounded-xl border border-gray-800">
-                      <button 
-                        type="button"
-                        onClick={() => { setActiveTab('text'); setShareError(null); }}
-                        className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                          activeTab === 'text' ? 'bg-blue-600 text-white shadow' : 'text-gray-400 hover:text-white'
-                        }`}
-                      >
-                        <FileText className="h-3.5 w-3.5" />
-                        <span>Text</span>
-                      </button>
-                      <button 
-                        type="button"
-                        onClick={() => { setActiveTab('file'); setShareError(null); }}
-                        className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                          activeTab === 'file' ? 'bg-blue-600 text-white shadow' : 'text-gray-400 hover:text-white'
-                        }`}
-                      >
-                        <Upload className="h-3.5 w-3.5" />
-                        <span>File</span>
-                      </button>
-                    </div>
-                  </div>
+                )}
 
-                  {shareError && (
-                    <div className="bg-red-500/10 border border-red-500/20 text-red-400 text-xs p-3 rounded-xl mb-4 flex items-start space-x-2">
-                      <XCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                      <span>{shareError}</span>
-                    </div>
-                  )}
-
-                  {activeTab === 'text' ? (
-                    <form onSubmit={handleTextShareSubmit} className="space-y-4">
-                      <label className="text-sm font-semibold text-white block">Paste text snippet</label>
+                {activeTab === 'text' ? (
+                  <form onSubmit={handleTextShareSubmit} className="space-y-4">
+                    <div className="space-y-1.5">
+                      <label htmlFor="share-text-input" className="text-sm font-semibold text-white block">
+                        Paste text snippet
+                      </label>
                       <textarea 
+                        id="share-text-input"
                         value={textContent}
                         onChange={(e) => setTextContent(e.target.value)}
-                        placeholder="Enter text content to share..." 
+                        placeholder="Enter text or paste payload content to share..." 
                         required
-                        className="w-full h-36 bg-gray-900/40 border border-gray-800 rounded-xl p-4 text-sm text-white placeholder-gray-500 focus:border-blue-500 outline-none transition"
+                        className="w-full h-36 bg-[#0b0f19] border border-[#1e293b] rounded-xl p-3.5 text-sm text-white placeholder-slate-500 focus:border-[#2563eb] focus:ring-1 focus:ring-[#2563eb]/40 outline-none transition-colors"
                       />
+                      <p className="text-[11px] text-[#94a3b8] text-right">
+                        {`${textContent.length} characters | ${textContent ? textContent.split(/\r\n|\r|\n/).length : 0} ${
+                          textContent && textContent.split(/\r\n|\r|\n/).length === 1 ? 'line' : 'lines'
+                        }`}
+                      </p>
+                    </div>
 
-                      {renderAdvancedSecurity()}
+                    {renderAdvancedSecurity()}
 
-                      <button 
-                        type="submit"
-                        disabled={isSubmitting || !textContent.trim()}
-                        className="w-full bg-blue-600 hover:bg-blue-500 disabled:bg-blue-600/40 text-white font-bold py-3 px-4 rounded-xl text-sm transition flex items-center justify-center space-x-2"
-                      >
-                        {isSubmitting ? (
-                          <RefreshCw className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <>
-                            <span>Generate PIN</span>
-                            <ChevronRight className="h-4 w-4" />
-                          </>
-                        )}
-                      </button>
-                    </form>
-                  ) : (
-                    <form onSubmit={handleFileShareSubmit} className="space-y-4">
-                      <label className="text-sm font-semibold text-white block">Select a file</label>
+                    <button 
+                      type="submit"
+                      disabled={isSubmitting || !textContent.trim()}
+                      onClick={() => setActiveShareAction('generate')}
+                      data-active={isGenerateActive ? 'true' : 'false'}
+                      className={getPinActionButtonClasses(isGenerateActive, BLUE_CTA_CLASSES)}
+                    >
+                      {isSubmitting ? (
+                        <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <>
+                          <KeyRound className="h-4 w-4" aria-hidden="true" />
+                          <span>Generate 4-Digit PIN</span>
+                        </>
+                      )}
+                    </button>
+                  </form>
+                ) : (
+                  <form onSubmit={handleFileShareSubmit} className="space-y-4">
+                    <div className="space-y-1.5">
+                      <label htmlFor="share-file-input" className="text-sm font-semibold text-white block">
+                        Select a file
+                      </label>
                       
-                      <div className="relative h-36 border-2 border-dashed border-gray-800 hover:border-blue-500/50 bg-gray-900/10 rounded-xl flex flex-col items-center justify-center p-4 transition-colors duration-200">
+                      <div className="relative h-36 border border-dashed border-[#334155] hover:border-[#2563eb] bg-[#0b0f19] rounded-xl flex flex-col items-center justify-center p-4 transition-colors duration-200">
                         <input 
+                          id="share-file-input"
                           type="file" 
                           onChange={handleFileChange}
                           className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                         />
                         {selectedFile ? (
                           <div className="text-center space-y-1">
-                            <FileCheck className="h-8 w-8 text-emerald-400 mx-auto" />
+                            <FileCheck className="h-8 w-8 text-[#22c55e] mx-auto" aria-hidden="true" />
                             <p className="text-xs text-white font-semibold truncate max-w-[200px]">{selectedFile.name}</p>
-                            <p className="text-[10px] text-gray-500">{formatBytes(selectedFile.size)}</p>
+                            <p className="text-[11px] text-[#94a3b8]">{formatBytes(selectedFile.size)}</p>
                           </div>
                         ) : (
                           <div className="text-center space-y-1">
-                            <Upload className="h-8 w-8 text-gray-500 mx-auto mb-1" />
-                            <span className="text-xs text-gray-400 font-medium block">Click to select files</span>
-                            <span className="text-[10px] text-gray-500 block">Up to 100MB</span>
+                            <Upload className="h-7 w-7 text-[#94a3b8] mx-auto mb-1" aria-hidden="true" />
+                            <span className="text-xs text-slate-200 font-medium block">Click to select files</span>
+                            <span className="text-[11px] text-[#94a3b8] block">Up to 100MB</span>
                           </div>
                         )}
                       </div>
+                    </div>
 
-                      {renderAdvancedSecurity()}
+                    {renderAdvancedSecurity()}
 
-                      <button 
-                        type="submit"
-                        disabled={isSubmitting || !selectedFile}
-                        className="w-full bg-blue-600 hover:bg-blue-500 disabled:bg-blue-600/40 text-white font-bold py-3 px-4 rounded-xl text-sm transition flex items-center justify-center space-x-2"
-                      >
-                        {isSubmitting ? (
-                          <RefreshCw className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <>
-                            <span>Generate PIN</span>
-                            <ChevronRight className="h-4 w-4" />
-                          </>
-                        )}
-                      </button>
-                    </form>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* RETRIEVE MODULE */}
-          <div className="bg-[#161e31] border border-gray-800 rounded-3xl p-6 flex flex-col justify-between shadow-2xl relative overflow-hidden group min-h-[420px]">
-            <div className="absolute top-0 right-0 w-24 h-24 bg-indigo-600/5 rounded-full blur-2xl group-hover:bg-indigo-600/10 transition-all duration-300"></div>
-
-            {retrievedShare ? (
-              // Retrieved payload display
-              <div className="flex flex-col justify-between h-full space-y-6">
-                <div>
-                  <div className="flex items-center justify-between mb-4">
-                    <span className="text-xs text-gray-400 font-bold uppercase tracking-wider">
-                      Shared {retrievedShare.share_type}
-                    </span>
-                    <span className="text-[10px] text-indigo-400 font-bold bg-indigo-500/10 border border-indigo-500/20 px-2 py-0.5 rounded">
-                      PIN: {retrievedShare.pin}
-                    </span>
-                  </div>
-
-                  {retrievedShare.share_type === 'text' ? (
-                    <div className="space-y-3">
-                      <label className="text-sm font-semibold text-white block">Shared text snippet</label>
-                      <textarea 
-                        readOnly 
-                        value={retrievedShare.content || ''}
-                        className="w-full h-36 bg-gray-900/40 border border-gray-800 rounded-xl p-4 text-sm text-gray-200 resize-none outline-none focus:border-indigo-500 transition"
-                      />
-                      <button 
-                        onClick={copyContentToClipboard}
-                        className="w-full bg-gray-800 hover:bg-gray-700 text-gray-200 py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center space-x-2 transition"
-                      >
-                        {copiedContent ? (
-                          <>
-                            <Check className="h-3.5 w-3.5 text-emerald-400" />
-                            <span>Copied to Clipboard!</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3.5 w-3.5" />
-                            <span>Copy Snippet Content</span>
-                          </>
-                        )}
-                      </button>
-                      {isEncryptedSync7Payload(retrievedShare.content) && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenDecryptorWithText(retrievedShare.content)}
-                          className="w-full bg-indigo-600 hover:bg-indigo-500 text-white py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center space-x-2 transition"
-                        >
-                          <Unlock className="h-3.5 w-3.5" />
-                          <span>Decrypt in Text Encrypt/Decrypt</span>
-                        </button>
+                    <button 
+                      type="submit"
+                      disabled={isSubmitting || !selectedFile}
+                      onClick={() => setActiveShareAction('generate')}
+                      data-active={isGenerateActive ? 'true' : 'false'}
+                      className={getPinActionButtonClasses(isGenerateActive, BLUE_CTA_CLASSES)}
+                    >
+                      {isSubmitting ? (
+                        <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <>
+                          <KeyRound className="h-4 w-4" aria-hidden="true" />
+                          <span>Generate 4-Digit PIN</span>
+                        </>
                       )}
-                    </div>
-                  ) : (
-                    <div className="space-y-4 p-4 bg-gray-900/40 border border-gray-800 rounded-2xl text-center">
-                      <FileCheck className="h-10 w-10 text-indigo-400 mx-auto" />
-                      <div>
-                        <h4 className="text-sm font-bold text-white truncate max-w-[200px] mx-auto">
-                          {retrievedShare.file_name}
-                        </h4>
-                        <p className="text-xs text-gray-500 mt-1">
-                          Size: {formatBytes(retrievedShare.file_size)}
-                        </p>
-                      </div>
-                      <a 
-                        href={getDownloadUrl(retrievedShare.pin)}
-                        download
-                        className="inline-flex w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2.5 px-4 rounded-xl text-xs items-center justify-center space-x-2 transition"
-                      >
-                        <Download className="h-4 w-4" />
-                        <span>Download Attachment</span>
-                      </a>
-                    </div>
-                  )}
-                </div>
-
-                <button 
-                  onClick={handleResetRetrieve}
-                  className="w-full bg-gray-800 hover:bg-gray-700 text-gray-300 font-bold py-3 px-4 rounded-xl text-sm transition flex items-center justify-center space-x-2"
-                >
-                  <ArrowLeft className="h-4 w-4" />
-                  <span>Retrieve Another PIN</span>
-                </button>
+                    </button>
+                  </form>
+                )}
               </div>
-            ) : (
-              // PIN Retrieve Form
-              <form onSubmit={handleRetrieveSubmit} className="flex flex-col justify-between h-full">
-                <div>
-                  <div className="flex items-center space-x-2 bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 px-3 py-1.5 rounded-xl text-xs font-semibold w-max mb-6">
-                    <Download className="h-3.5 w-3.5" />
-                    <span>Retrieve Payload</span>
+            </div>
+          )}
+        </section>
+
+        {/* Right Column: RETRIEVE MODULE */}
+        <section className="lg:col-span-4 bg-[#131c2e] border border-[#1e293b] rounded-2xl p-6 flex flex-col justify-between min-h-[440px]">
+          {retrievedShare ? (
+            // Retrieved payload display
+            <div className="flex flex-col justify-between h-full space-y-6">
+              <div>
+                <div className="flex items-center justify-between mb-4">
+                  <span className="text-xs text-[#94a3b8] font-bold uppercase tracking-wider">
+                    Shared {retrievedShare.share_type}
+                  </span>
+                  <span className="text-[11px] text-blue-300 font-semibold bg-[#2563eb]/15 border border-[#2563eb]/30 px-2.5 py-0.5 rounded-md">
+                    PIN: {retrievedShare.pin}
+                  </span>
+                </div>
+
+                {retrievedShare.share_type === 'text' ? (
+                  <div className="space-y-3">
+                    <label htmlFor="retrieved-text-output" className="text-sm font-semibold text-white block">
+                      Shared text snippet
+                    </label>
+                    <textarea 
+                      id="retrieved-text-output"
+                      readOnly 
+                      value={retrievedShare.content || ''}
+                      className="w-full h-36 bg-[#0b0f19] border border-[#1e293b] rounded-xl p-3.5 text-sm text-slate-200 resize-none outline-none focus:border-[#2563eb] transition-colors"
+                    />
+                    <button 
+                      type="button"
+                      onClick={copyContentToClipboard}
+                      className="w-full bg-[#162238] hover:bg-[#1e293b] border border-[#1e293b] text-slate-200 py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center space-x-2 transition-colors"
+                    >
+                      {copiedContent ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-[#22c55e]" aria-hidden="true" />
+                          <span>Copied to Clipboard!</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Copy Snippet Content</span>
+                        </>
+                      )}
+                    </button>
+                    {isEncryptedSync7Payload(retrievedShare.content) && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenDecryptorWithText(retrievedShare.content)}
+                        className="w-full bg-[#2563eb] hover:bg-[#1d4ed8] text-white py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center space-x-2 transition-colors"
+                      >
+                        <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Decrypt in Text Encrypt/Decrypt</span>
+                      </button>
+                    )}
                   </div>
-
-                  {retrieveError && (
-                    <div className="bg-red-500/10 border border-red-500/20 text-red-400 text-xs p-3 rounded-xl mb-4 flex items-start space-x-2">
-                      <XCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                      <span>{retrieveError}</span>
+                ) : (
+                  <div className="space-y-4 p-4 bg-[#0b0f19] border border-[#1e293b] rounded-2xl text-center">
+                    <FileCheck className="h-10 w-10 text-[#2563eb] mx-auto" aria-hidden="true" />
+                    <div>
+                      <h3 className="text-sm font-bold text-white truncate max-w-[220px] mx-auto">
+                        {retrievedShare.file_name}
+                      </h3>
+                      <p className="text-xs text-[#94a3b8] mt-1">
+                        Size: {formatBytes(retrievedShare.file_size)}
+                      </p>
                     </div>
-                  )}
+                    <a 
+                      href={getDownloadUrl(retrievedShare.pin)}
+                      download
+                      className="inline-flex w-full bg-[#2563eb] hover:bg-[#1d4ed8] text-white font-semibold py-2.5 px-4 rounded-xl text-xs items-center justify-center space-x-2 transition-colors"
+                    >
+                      <Download className="h-4 w-4" aria-hidden="true" />
+                      <span>Download Attachment</span>
+                    </a>
+                  </div>
+                )}
+              </div>
 
-                  <div className="space-y-4">
-                    <label className="text-sm font-semibold text-white block">Enter 4-digit PIN</label>
-                    <div className="max-w-[200px] mx-auto py-4">
-                      <input 
-                        type="text" 
-                        maxLength={4}
-                        value={pinInput}
-                        onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ''))} // numbers only
-                        placeholder="0000"
-                        className="w-full text-center bg-gray-900/40 border border-gray-800 text-3xl font-black font-outfit tracking-widest text-white py-3 rounded-2xl focus:border-indigo-500 outline-none transition"
-                      />
-                    </div>
-                    <p className="text-[11px] text-gray-500 text-center leading-relaxed font-outfit">
-                      Enter the secure temporary access PIN shared with you to download files or text.
-                    </p>
+              <button 
+                type="button"
+                onClick={handleResetRetrieve}
+                className="w-full bg-[#162238] hover:bg-[#1e293b] border border-[#1e293b] text-slate-200 font-semibold py-3 px-4 rounded-xl text-sm transition-colors flex items-center justify-center space-x-2"
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                <span>Retrieve Another PIN</span>
+              </button>
+            </div>
+          ) : (
+            // PIN Retrieve Form
+            <form onSubmit={handleRetrieveSubmit} className="flex flex-col justify-between h-full">
+              <div>
+                <div className="flex items-center space-x-2 mb-6">
+                  <div className="p-2 rounded-lg bg-[#162238] border border-[#1e293b] text-[#2563eb]">
+                    <Download className="h-4 w-4" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-semibold text-white">Retrieve Payload</h2>
+                    <p className="text-xs text-[#94a3b8]">Enter 4-digit access PIN</p>
                   </div>
                 </div>
 
-                <button 
-                  type="submit"
-                  disabled={isRetrieving || pinInput.length !== 4}
-                  className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-600/40 text-indigo-300 font-bold py-3 px-4 rounded-xl text-sm transition flex items-center justify-center space-x-2"
-                >
-                  {isRetrieving ? (
-                    <RefreshCw className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <>
-                      <Download className="h-4 w-4" />
-                      <span>Retrieve Content</span>
-                    </>
-                  )}
-                </button>
-              </form>
-            )}
-          </div>
+                {retrieveError && (
+                  <div role="alert" className="bg-red-500/10 border border-red-500/25 text-red-300 text-xs p-3 rounded-xl mb-4 flex items-start space-x-2">
+                    <XCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>{retrieveError}</span>
+                  </div>
+                )}
 
+                <div className="space-y-4">
+                  <label id="pin-entry-label" htmlFor="pin-digit-0" className="text-sm font-semibold text-white block">
+                    Enter 4-digit access PIN
+                  </label>
+                  <div
+                    role="group"
+                    aria-labelledby="pin-entry-label"
+                    aria-describedby="pin-entry-help"
+                    className="grid grid-cols-4 gap-2.5 max-w-[260px] mx-auto py-3"
+                  >
+                    {pinDigits.map((digit, index) => (
+                      <input
+                        key={index}
+                        id={`pin-digit-${index}`}
+                        ref={(el) => { pinInputRefs.current[index] = el; }}
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        maxLength={4}
+                        autoComplete={index === 0 ? 'one-time-code' : 'off'}
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        enterKeyHint={index === 3 ? 'done' : 'next'}
+                        aria-label={`PIN digit ${index + 1} of 4`}
+                        value={digit}
+                        onFocus={(e) => e.target.select()}
+                        onChange={(e) => handlePinDigitChange(index, e)}
+                        onKeyDown={(e) => handlePinDigitKeyDown(index, e)}
+                        onPaste={(e) => handlePinPaste(index, e)}
+                        placeholder="0"
+                        className={`w-full h-14 text-center bg-[#0b0f19] border text-2xl font-bold font-outfit text-white placeholder-slate-600 rounded-xl focus:border-[#2563eb] focus:ring-2 focus:ring-[#2563eb]/25 outline-none transition-colors ${
+                          index === 0 && !digit ? 'border-[#2563eb]/60' : 'border-[#1e293b]'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <p id="pin-entry-help" className="text-xs text-[#94a3b8] text-center leading-relaxed">
+                    Enter the secure temporary 4-digit PIN shared with you to retrieve files or text.
+                  </p>
+                </div>
+              </div>
+
+              <button 
+                type="submit"
+                disabled={isRetrieving || !isPinComplete}
+                onClick={() => setActiveRetrieveAction('retrieve')}
+                data-active={isRetrieveActive ? 'true' : 'false'}
+                className={getPinActionButtonClasses(isRetrieveActive, BLUE_CTA_CLASSES)}
+              >
+                {isRetrieving ? (
+                  <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <>
+                    <Download className="h-4 w-4" aria-hidden="true" />
+                    <span>Retrieve Content</span>
+                  </>
+                )}
+              </button>
+            </form>
+          )}
         </section>
 
       </main>
       )}
 
       {/* Footer */}
-      <footer className="border-t border-gray-800 bg-[#070b13] px-6 py-6 text-center text-xs text-gray-500">
+      <footer className="border-t border-[#1e293b] bg-[#0b0f19] px-6 py-5 text-center text-xs text-[#94a3b8]">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
           <p>© {new Date().getFullYear()} Sync 7. All rights reserved.</p>
           <div className="flex items-center space-x-4">
             <span className="flex items-center space-x-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+              <span className="w-1.5 h-1.5 rounded-full bg-[#22c55e]" aria-hidden="true"></span>
               <span>Development Sandbox Active</span>
             </span>
           </div>

@@ -2,9 +2,9 @@
 
 @theme {
   --color-brand-dark: #0b0f19;
-  --color-brand-card: #161e31;
-  --color-brand-accent: #3b82f6;
-  --color-brand-success: #10b981;
+  --color-brand-card: #131c2e;
+  --color-brand-accent: #2563eb;
+  --color-brand-success: #22c55e;
   --font-outfit: "Outfit", sans-serif;
 }
 
@@ -28,10 +28,10 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #273552;
+  background: #1e293b;
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3b82f6;
+  background: #2563eb;
 }
